@@ -1,0 +1,83 @@
+"""Settings validation and preset tests."""
+
+import math
+
+import pytest
+from pydantic import ValidationError
+
+from litho.config import PRESETS, Settings, preset_settings
+
+
+def test_defaults_are_consistent():
+    s = Settings()
+    assert s.outer_radius == 30.0
+    assert s.inner_radius == pytest.approx(27.2)
+    assert s.min_thickness < s.base_thickness < s.max_thickness
+    assert s.placement == "front"
+    assert s.relief_side == "outer"
+    assert s.nozzle == 0.4
+
+
+def test_rejects_inverted_thickness_range():
+    with pytest.raises(ValidationError):
+        Settings(min_thickness=2.0, max_thickness=1.5)
+
+
+def test_base_thickness_is_clamped_into_range():
+    s = Settings(min_thickness=1.0, max_thickness=2.0, base_thickness=0.4)
+    assert s.base_thickness == 1.0
+    s = Settings(min_thickness=1.0, max_thickness=2.0, base_thickness=5.0)
+    assert s.base_thickness == 2.0
+
+
+def test_rejects_hole_larger_than_sphere():
+    with pytest.raises(ValidationError):
+        Settings(diameter=30.0, max_thickness=1.0, top_hole=29.0)
+
+
+def test_rejects_wall_thicker_than_radius():
+    with pytest.raises(ValidationError):
+        Settings(diameter=30.0, max_thickness=20.0)
+
+
+def test_ring_counts_are_even_and_bounded():
+    n_phi, n_theta = Settings().ring_counts()
+    assert n_phi % 2 == 0
+    assert 96 <= n_phi <= 1440
+    assert 48 <= n_theta <= 720
+    # Tighter spacing must not produce fewer rings.
+    coarse = Settings(texel=2.0).ring_counts()
+    fine = Settings(texel=0.25).ring_counts()
+    assert fine[0] >= coarse[0]
+    assert fine[1] >= coarse[1]
+
+
+@pytest.mark.parametrize("name", sorted(PRESETS))
+def test_presets_are_valid_settings(name):
+    merged = Settings(**preset_settings(name))
+    assert merged.diameter > 0
+    assert merged.top_hole != merged.bottom_hole
+
+
+def test_unknown_preset_raises_key_error():
+    with pytest.raises(KeyError):
+        preset_settings("does-not-exist")
+
+
+def test_preset_settings_are_copies():
+    first = preset_settings("ornament_ribbon")
+    first["top_hole"] = 999
+    assert preset_settings("ornament_ribbon")["top_hole"] == 8.0
+
+
+def test_hole_bands_match_openings():
+    from litho.mapping import hole_bands
+
+    s = Settings()
+    top, bottom = hole_bands(s)
+    assert 0.0 < top < math.pi / 2
+    assert math.pi / 2 < bottom < math.pi
+    # The band sits outside the hole radius by exactly the collar wall.
+    assert s.outer_radius * math.sin(top) == pytest.approx(
+        s.top_hole / 2.0 + s.collar_wall
+    )

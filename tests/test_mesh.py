@@ -1,0 +1,78 @@
+"""Mesh generation and watertightness tests."""
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from litho.config import Settings
+from litho.imaging import prepare_map
+from litho.mesh import build_mesh, mesh_report
+
+
+def coarse_settings(**overrides) -> Settings:
+    base = dict(
+        diameter=30.0,
+        texel=2.0,
+        min_thickness=0.8,
+        max_thickness=2.4,
+        base_thickness=1.2,
+        top_hole=4.0,
+        bottom_hole=8.0,
+        top_collar=2.0,
+        bottom_collar=2.0,
+    )
+    base.update(overrides)
+    return Settings(**base)
+
+
+def make_map(settings: Settings, gray: int = 128):
+    return prepare_map(Image.new("L", (96, 96), gray), settings)
+
+
+@pytest.mark.parametrize("relief_side", ["outer", "inner"])
+@pytest.mark.parametrize("placement", ["front", "front_back", "full"])
+def test_mesh_is_watertight(relief_side, placement):
+    settings = coarse_settings(relief_side=relief_side, placement=placement)
+    image_map = make_map(settings)
+    mesh = build_mesh(settings, image_map)
+    report = mesh_report(mesh)
+
+    assert report["open_edges"] == 0
+    assert report["nonmanifold_edges"] == 0
+    assert report["volume_mm3"] > 0
+    assert report["vertices"] > 0
+    assert report["triangles"] > 0
+
+
+def test_triangle_count_matches_ring_math():
+    settings = coarse_settings()
+    n_phi, n_theta = settings.ring_counts()
+    mesh = build_mesh(settings, make_map(settings))
+    assert mesh.triangle_count == 4 * n_phi * (n_theta + 3)
+
+
+def test_zero_collars_still_close_the_mesh():
+    settings = coarse_settings(top_collar=0.0, bottom_collar=0.0)
+    mesh = build_mesh(settings, make_map(settings))
+    report = mesh_report(mesh)
+    assert report["open_edges"] == 0
+    assert report["nonmanifold_edges"] == 0
+
+
+def test_bounds_fit_the_requested_diameter_and_height():
+    settings = coarse_settings()
+    mesh = build_mesh(settings, make_map(settings))
+    positions = mesh.positions
+    radius = settings.outer_radius
+    assert np.max(np.linalg.norm(positions[:, :2], axis=1)) <= radius + 1e-9
+    assert positions[:, 2].min() == pytest.approx(-(radius + settings.bottom_collar))
+    assert positions[:, 2].max() == pytest.approx(radius + settings.top_collar)
+
+
+def test_openings_are_actually_open():
+    settings = coarse_settings()
+    mesh = build_mesh(settings, make_map(settings))
+    # No vertices inside the inner radius of either opening.
+    radial = np.linalg.norm(mesh.positions[:, :2], axis=1)
+    top_cone = mesh.positions[:, 2] > settings.outer_radius * 0.95
+    assert np.all(radial[top_cone] >= settings.top_hole / 2.0 - 1e-6)

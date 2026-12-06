@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LithoOrb — spherical photo ornaments</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='none' stroke='%23e8a84a' stroke-width='2'/%3E%3Cellipse cx='16' cy='16' rx='13' ry='5.4' fill='none' stroke='%23e8a84a' stroke-width='1' opacity='.7'/%3E%3Ccircle cx='16' cy='3' r='2.4' fill='%23e8a84a'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./static/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./static/vendor/three.module.min.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="28" height="28"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="1.6"/><ellipse cx="16" cy="16" rx="13" ry="5.4" fill="none" stroke="currentColor" stroke-width="1.1" opacity=".7"/><ellipse cx="16" cy="16" rx="5.4" ry="13" fill="none" stroke="currentColor" stroke-width="1.1" opacity=".45"/><circle cx="16" cy="3" r="2.4" fill="currentColor"/><circle cx="16" cy="29" r="2.4" fill="currentColor"/></svg>
+        </div>
+        <div>
+          <h1>LithoOrb</h1>
+          <p>Spherical lithophane ornaments</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button class="btn ghost" id="btn-calibration" title="Download a thickness test coupon">Calibration STL</button>
+        <button class="btn ghost" id="btn-load" title="Load saved settings">Load</button>
+        <button class="btn ghost" id="btn-save" title="Save settings as JSON">Save</button>
+        <button class="btn primary" id="btn-export" disabled title="Generate the ornament STL as a ZIP">
+          <span class="btn-label">Export ZIP</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <aside class="sidebar" id="sidebar">
+        <section class="card">
+          <div class="card-head">
+            <h2>Photo</h2>
+            <span class="tag" id="photo-tag">none</span>
+          </div>
+
+          <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Upload a photo">
+            <img id="thumb" alt="" hidden />
+            <div class="drop-empty" id="drop-empty">
+              <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.6" cy="9.4" r="1.6"/><path d="m4 17 5-4.6 4 3.4 3-2.4 4 3.6"/></svg>
+              <strong>Drop a photo</strong>
+              <span>or click to browse · JPG, PNG, WEBP</span>
+            </div>
+            <input type="file" id="file-input" accept="image/*" hidden />
+          </div>
+
+          <div class="subhead">Placement</div>
+          <div class="segmented" id="seg-placement" role="group" aria-label="Photo placement"></div>
+
+          <div class="control-list" id="group-photo"></div>
+
+          <div class="subhead">Fit &amp; crop</div>
+          <div class="segmented" id="seg-fit" role="group" aria-label="Photo fit"></div>
+          <div class="control-list" id="group-fit"></div>
+
+          <div class="subhead">Tone</div>
+          <div class="control-list" id="group-tone"></div>
+          <div class="toggle-list" id="group-toggles"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>Ornament</h2>
+            <span class="tag" id="size-tag">60 mm</span>
+          </div>
+          <div class="preset-row">
+            <select id="preset-select" aria-label="Hardware preset"></select>
+            <button class="btn tiny" id="btn-apply-preset">Apply</button>
+          </div>
+          <p class="preset-desc" id="preset-desc"></p>
+          <div class="control-list" id="group-body"></div>
+          <div class="control-list" id="group-openings"></div>
+          <div class="subhead">Relief</div>
+          <div class="segmented" id="seg-relief" role="group" aria-label="Relief side"></div>
+          <div class="control-list" id="group-relief"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>Detail &amp; print</h2>
+            <button class="btn tiny ghost" id="btn-reset">Reset</button>
+          </div>
+          <div class="control-list" id="group-quality"></div>
+          <div class="summary-grid" id="stats-grid"></div>
+          <p class="print-note">
+            Designed for a <strong>0.4&nbsp;mm nozzle</strong>: Arachne walls, 0.12&nbsp;mm layers,
+            10–15% infill and a 10–20&nbsp;mm brim. The flat bottom ring prints on the bed.
+          </p>
+        </section>
+
+        <section class="card warning-card" id="warnings-card" hidden>
+          <div class="card-head"><h2>Heads up</h2></div>
+          <ul class="warnings" id="warnings-list"></ul>
+        </section>
+
+        <footer class="sidebar-foot">
+          Everything runs locally. Photos never leave this computer.
+        </footer>
+      </aside>
+
+      <section class="viewer">
+        <div class="viewer-toolbar">
+          <div class="tabs" role="tablist" aria-label="Preview mode">
+            <button class="tab active" data-tab="3d" role="tab" aria-selected="true">3D relief</button>
+            <button class="tab" data-tab="map" role="tab" aria-selected="false">Photo map</button>
+            <button class="tab" data-tab="backlit" role="tab" aria-selected="false">Backlit</button>
+          </div>
+          <div class="viewer-actions">
+            <button class="btn tiny ghost" id="btn-autorotate" aria-pressed="false">Auto-rotate</button>
+            <button class="btn tiny ghost" id="btn-reset-view">Reset view</button>
+            <button class="btn tiny accent" id="btn-backlight" aria-pressed="false">Backlight</button>
+          </div>
+        </div>
+
+        <div class="stage" id="stage">
+          <div class="viewer3d" id="viewer3d"></div>
+          <img class="flat-preview" id="map-image" alt="Processed photo map" hidden />
+          <img class="flat-preview" id="backlit-image" alt="Backlit simulation" hidden />
+          <div class="empty-stage" id="empty-stage" hidden>
+            <p>Upload a photo to see the projected map.</p>
+          </div>
+          <div class="stats" id="stats"></div>
+          <div class="stage-hint" id="stage-hint">Drag to orbit · scroll to zoom</div>
+          <div class="busy" id="busy" hidden><span class="spinner"></span><span>Rendering…</span></div>
+        </div>
+
+        <div class="viewer-foot" id="viewer-foot">
+          <span>Front projection uses azimuthal equidistant mapping to avoid polar stretching.</span>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+  <input type="file" id="settings-input" accept="application/json,.json" hidden />
+
+  <script type="module" src="./static/app.js"></script>
+</body>
+</html>
