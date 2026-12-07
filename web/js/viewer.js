@@ -4,9 +4,11 @@ import { OrbitControls } from '../vendor/OrbitControls.js';
 const WHITE = 0xf3efe7;
 
 /**
- * Three.js preview of the ornament.  The sphere uses an equirectangular relief
- * texture as a bump map, the openings are discarded in a tiny shader patch and
- * the collars are real cylinder geometry, so the silhouette matches the STL.
+ * Three.js preview of the ornament.
+ *
+ * The sphere and dome use an equirectangular relief texture as a bump map and
+ * the plaque uses a rectangular (u across, v up) texture.  Collars and rims are
+ * real geometry so the silhouette matches the exported STL.
  */
 export class OrnamentViewer {
   constructor(container) {
@@ -25,7 +27,7 @@ export class OrnamentViewer {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(34, 1, 0.1, 3000);
+    this.camera = new THREE.PerspectiveCamera(34, 1, 0.1, 4000);
     this.camera.up.set(0, 0, 1);
     this.camera.position.set(0, -120, 20);
 
@@ -49,6 +51,12 @@ export class OrnamentViewer {
     this.scene.add(this.group);
 
     this.sphereMat = this._makeSphereMaterial();
+    this.bodyMat = new THREE.MeshStandardMaterial({
+      color: WHITE,
+      roughness: 0.62,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    });
     this.collarMat = new THREE.MeshStandardMaterial({
       color: WHITE,
       roughness: 0.6,
@@ -91,7 +99,8 @@ export class OrnamentViewer {
         '#include <begin_vertex>',
         '#include <begin_vertex>\n  vUnitPos = position;'
       );
-      shader.fragmentShader = 'varying vec3 vUnitPos;\nuniform float uTopCut;\nuniform float uBotCut;\n' +
+      shader.fragmentShader =
+        'varying vec3 vUnitPos;\nuniform float uTopCut;\nuniform float uBotCut;\n' +
         shader.fragmentShader.replace(
           '#include <clipping_planes_fragment>',
           '#include <clipping_planes_fragment>\n  if (vUnitPos.z > uTopCut || vUnitPos.z < -uBotCut) discard;'
@@ -100,24 +109,53 @@ export class OrnamentViewer {
     return material;
   }
 
+  _body() {
+    return this.settings?.body || 'sphere';
+  }
+
+  _dimensions() {
+    const s = this.settings;
+    if (!s) return { extent: 60, height: 60, depth: 60, targetZ: 0 };
+    if (s.body === 'flat' || s.body === 'curved') {
+      const height = s.panel_total_height ?? s.base_height + s.panel_height;
+      return {
+        extent: Math.max(s.panel_width, height),
+        height,
+        depth: Math.max(s.foot_depth, s.max_thickness),
+        targetZ: height * 0.55,
+      };
+    }
+    const R = s.diameter / 2;
+    if (s.body === 'dome') {
+      const height = s.dome_height;
+      return { extent: Math.max(2 * R, height), height, depth: 2 * R, targetZ: height * 0.52 };
+    }
+    return { extent: 2 * R, height: 2 * R, depth: 2 * R, targetZ: 0 };
+  }
+
   setSettings(settings) {
+    const previousBody = this._body();
+    const previousExtent = this._lastExtent;
     this.settings = settings;
     this._rebuild();
-    const radius = settings.diameter / 2;
-    if (this._lastRadius) {
-      const scale = radius / this._lastRadius;
-      if (Math.abs(scale - 1) > 0.01) {
-        const offset = this.camera.position.clone().sub(this.controls.target).multiplyScalar(scale);
-        this.camera.position.copy(this.controls.target).add(offset);
-      }
-    }
-    this._lastRadius = radius;
-    this.controls.minDistance = radius * 1.35;
-    this.controls.maxDistance = radius * 6.5;
+
+    const dims = this._dimensions();
     if (!this._loadedFirst) {
       this._loadedFirst = true;
       this.resetView();
+    } else if (previousBody !== settings.body) {
+      this.resetView();
+    } else if (previousExtent && Math.abs(dims.extent - previousExtent) > 0.01) {
+      const scale = dims.extent / previousExtent;
+      const offset = this.camera.position.clone().sub(this.controls.target).multiplyScalar(scale);
+      this.controls.target.set(0, 0, dims.targetZ);
+      this.camera.position.copy(this.controls.target).add(offset);
+      this.controls.update();
     }
+    this._lastExtent = dims.extent;
+    this._lastBody = settings.body;
+    this.controls.minDistance = dims.extent * 0.7;
+    this.controls.maxDistance = dims.extent * 6;
     if (this.backlit) this.setBacklit(true);
   }
 
@@ -129,7 +167,25 @@ export class OrnamentViewer {
       const child = this.group.children.pop();
       child.geometry?.dispose();
     }
+    this.sphere = null;
 
+    if (s.body === 'flat' || s.body === 'curved') {
+      const panel = new THREE.Mesh(this._panelGeometry(), this.bodyMat);
+      this.group.add(panel);
+      this._panel = panel;
+      return;
+    }
+
+    if (s.body === 'dome') {
+      this._buildDome();
+      return;
+    }
+
+    this._buildSphere();
+  }
+
+  _buildSphere() {
+    const s = this.settings;
     const R = s.diameter / 2;
     const Ri = R - s.max_thickness;
     const topIn = s.top_hole / 2;
@@ -157,12 +213,54 @@ export class OrnamentViewer {
     this._addCollar(botOut, botIn, zOB, zIB, zBot, true);
   }
 
+  _buildDome() {
+    const s = this.settings;
+    const R = s.diameter / 2;
+    const h = s.dome_height;
+    const topIn = s.top_hole / 2;
+    const topOut = topIn + s.collar_wall;
+    const thetaTop = Math.asin(Math.min(0.999999, topOut / R));
+    const zTopSurface = h * Math.cos(thetaTop);
+    const zRim = zTopSurface + s.top_collar;
+
+    const dome = new THREE.Mesh(this._domeGeometry(), this.bodyMat);
+    this.group.add(dome);
+
+    this._addCollar(topOut, topIn, zTopSurface, zTopSurface, zRim);
+
+    // Base plate and optional bottom collar.
+    const bottomIn = s.bottom_hole / 2;
+    const bottomOut = bottomIn + s.collar_wall;
+    const plate = new THREE.Mesh(
+      new THREE.RingGeometry(Math.max(0.01, bottomOut), R, 96),
+      this.rimMat
+    );
+    plate.rotation.x = Math.PI;
+    plate.position.z = 0;
+    this.group.add(plate);
+
+    if (s.bottom_collar > 0) {
+      const collar = new THREE.Mesh(
+        new THREE.CylinderGeometry(bottomOut, bottomOut, s.bottom_collar, 96, 1, true),
+        this.collarMat
+      );
+      collar.rotation.x = Math.PI / 2;
+      collar.position.z = -s.bottom_collar / 2;
+      this.group.add(collar);
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(Math.max(0.01, bottomIn), bottomOut, 96),
+        this.rimMat
+      );
+      ring.rotation.x = Math.PI;
+      ring.position.z = -s.bottom_collar;
+      this.group.add(ring);
+    }
+  }
+
   /**
    * Unit sphere in ornament space (Z up, front = -Y) whose UVs match the
    * equirectangular textures from the backend exactly: u = 0 is the back
-   * seam, u = 0.5 is the front, v = 1 is the north pole.  Building this by
-   * hand keeps the preview in sync with the STL mapping without relying on
-   * three.js's built-in sphere UV convention.
+   * seam, u = 0.5 is the front, v = 1 is the north pole.
    */
   _sphereGeometry(nLon = 240, nLat = 160) {
     const positions = [];
@@ -191,6 +289,143 @@ export class OrnamentViewer {
       }
     }
 
+    return this._geometry(positions, uvs, indices);
+  }
+
+  _domeGeometry(nLon = 200, nLat = 96) {
+    const s = this.settings;
+    const R = s.diameter / 2;
+    const h = s.dome_height;
+    const topOut = s.top_hole / 2 + s.collar_wall;
+    const theta0 = Math.asin(Math.min(0.999999, topOut / R));
+    const theta1 = Math.PI / 2;
+
+    const positions = [];
+    const uvs = [];
+    const indices = [];
+    const row = nLon + 1;
+
+    for (let j = 0; j <= nLat; j++) {
+      const theta = theta0 + (theta1 - theta0) * (j / nLat);
+      const st = Math.sin(theta);
+      const ct = Math.cos(theta);
+      for (let i = 0; i <= nLon; i++) {
+        const phi = Math.PI / 2 + (2 * Math.PI * i) / nLon;
+        positions.push(R * st * Math.cos(phi), R * st * Math.sin(phi), h * ct);
+        uvs.push(i / nLon, 1 - theta / Math.PI);
+      }
+    }
+
+    for (let j = 0; j < nLat; j++) {
+      for (let i = 0; i < nLon; i++) {
+        const a = j * row + i;
+        const b = a + 1;
+        const c = a + row;
+        const d = c + 1;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+
+    return this._geometry(positions, uvs, indices);
+  }
+
+  _panelGeometry(nU = 96, nV = 120) {
+    const s = this.settings;
+    const W = s.panel_width;
+    const H = s.panel_total_height ?? s.base_height + s.panel_height;
+    const thickness = Math.max(0.6, s.base_thickness);
+    const curve = s.body === 'curved' ? Math.max(0, s.curve_depth) : 0;
+    const hasCurve = curve > 1e-6;
+
+    let radius = 0;
+    let halfAngle = 0;
+    if (hasCurve) {
+      radius = (W * W / 4 + curve * curve) / (2 * curve);
+      halfAngle = Math.asin(Math.min(0.999999, W / (2 * radius)));
+    }
+
+    const front = [];
+    const back = [];
+    const uvs = [];
+
+    for (let i = 0; i <= nV; i++) {
+      const v = i / nV;
+      const z = v * H;
+      for (let j = 0; j <= nU; j++) {
+        const u = j / nU;
+        let px;
+        let py;
+        let nx;
+        let ny;
+        if (hasCurve) {
+          const angle = (u - 0.5) * 2 * halfAngle;
+          px = radius * Math.sin(angle);
+          py = radius - radius * Math.cos(angle);
+          nx = Math.sin(angle);
+          ny = -Math.cos(angle);
+        } else {
+          px = (u - 0.5) * W;
+          py = 0;
+          nx = 0;
+          ny = -1;
+        }
+        const flare =
+          s.base_height > 0
+            ? s.foot_depth * Math.pow(Math.max(0, 1 - z / s.base_height), 2)
+            : 0;
+
+        front.push(px + nx * thickness, py + ny * thickness, z);
+        back.push(px - nx * flare, py - ny * flare, z);
+        // Backend panel textures have the bottom row at z = 0.  Three flips
+        // textures vertically, so v = 1 is the bottom of the image.
+        uvs.push(u, 1 - v);
+      }
+    }
+
+    const positions = front.concat(back);
+    const row = nU + 1;
+    const backOffset = row * (nV + 1);
+    const indices = [];
+
+    const fi = (i, j) => i * row + j;
+    const bi = (i, j) => backOffset + i * row + j;
+    const tri = (a, b, c) => indices.push(a, b, c);
+
+    for (let i = 0; i < nV; i++) {
+      for (let j = 0; j < nU; j++) {
+        const a = fi(i, j);
+        const b = fi(i, j + 1);
+        const c = fi(i + 1, j + 1);
+        const d = fi(i + 1, j);
+        tri(a, b, c);
+        tri(a, c, d);
+
+        const ba = bi(i, j);
+        const bb = bi(i, j + 1);
+        const bc = bi(i + 1, j + 1);
+        const bd = bi(i + 1, j);
+        tri(ba, bc, bb);
+        tri(ba, bd, bc);
+      }
+    }
+
+    for (let j = 0; j < nU; j++) {
+      tri(fi(0, j), fi(0, j + 1), bi(0, j + 1));
+      tri(fi(0, j), bi(0, j + 1), bi(0, j));
+      tri(fi(nV, j), bi(nV, j), bi(nV, j + 1));
+      tri(fi(nV, j), bi(nV, j + 1), fi(nV, j + 1));
+    }
+    for (let i = 0; i < nV; i++) {
+      tri(fi(i, 0), bi(i, 0), bi(i + 1, 0));
+      tri(fi(i, 0), bi(i + 1, 0), fi(i + 1, 0));
+      tri(fi(i, nU), fi(i + 1, nU), bi(i + 1, nU));
+      tri(fi(i, nU), bi(i + 1, nU), bi(i, nU));
+    }
+
+    return this._geometry(positions, uvs, indices);
+  }
+
+  _geometry(positions, uvs, indices) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
@@ -240,6 +475,7 @@ export class OrnamentViewer {
     }
     for (const tex of [relief, glow]) {
       tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
       tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
       tex.minFilter = THREE.LinearMipmapLinearFilter;
       tex.magFilter = THREE.LinearFilter;
@@ -251,14 +487,19 @@ export class OrnamentViewer {
     this._applyTextures();
   }
 
+  _materials() {
+    return [this.sphereMat, this.bodyMat];
+  }
+
   _applyTextures() {
     const showRelief = !this.settings || this.settings.relief_side !== 'inner';
-    this.sphereMat.bumpMap = showRelief ? this.reliefTexture : null;
-    this.sphereMat.bumpScale = this.settings ? Math.max(0.35, this.settings.max_thickness - this.settings.min_thickness) * 1.4 : 1.0;
-    this.sphereMat.needsUpdate = true;
-    if (this.backlit) {
-      this.sphereMat.emissiveMap = this.glowTexture;
-      this.sphereMat.needsUpdate = true;
+    const bumpScale = this.settings
+      ? Math.max(0.35, this.settings.max_thickness - this.settings.min_thickness) * 1.4
+      : 1.0;
+    for (const material of this._materials()) {
+      material.bumpMap = showRelief ? this.reliefTexture : null;
+      material.bumpScale = bumpScale;
+      material.needsUpdate = true;
     }
   }
 
@@ -271,6 +512,11 @@ export class OrnamentViewer {
       this.sphereMat.emissive.set(0xffc87e);
       this.sphereMat.emissiveIntensity = 1.35;
       this.sphereMat.emissiveMap = this.glowTexture;
+      this.bodyMat.color.set(0x241a12);
+      this.bodyMat.roughness = 0.9;
+      this.bodyMat.emissive.set(0xffc87e);
+      this.bodyMat.emissiveIntensity = 1.35;
+      this.bodyMat.emissiveMap = this.glowTexture;
       this.collarMat.color.set(0x3a2b1d);
       this.collarMat.emissive.set(0xffb765);
       this.collarMat.emissiveIntensity = 0.18;
@@ -282,14 +528,19 @@ export class OrnamentViewer {
       this.fill.intensity = 0.12;
       this.rim.intensity = 0.22;
       if (s) {
-        this.sphereMat.bumpScale = Math.max(0.35, s.max_thickness - s.min_thickness) * 0.6;
+        this._applyTextures();
+        for (const material of this._materials()) {
+          material.bumpScale = Math.max(0.35, s.max_thickness - s.min_thickness) * 0.6;
+        }
       }
     } else {
-      this.sphereMat.color.set(WHITE);
-      this.sphereMat.roughness = 0.62;
-      this.sphereMat.emissive.set(0x000000);
-      this.sphereMat.emissiveIntensity = 0;
-      this.sphereMat.emissiveMap = null;
+      for (const material of this._materials()) {
+        material.color.set(WHITE);
+        material.roughness = 0.62;
+        material.emissive.set(0x000000);
+        material.emissiveIntensity = 0;
+        material.emissiveMap = null;
+      }
       this.collarMat.color.set(WHITE);
       this.collarMat.emissive.set(0x000000);
       this.collarMat.emissiveIntensity = 0;
@@ -302,9 +553,9 @@ export class OrnamentViewer {
       this.rim.intensity = 1.1;
       this._applyTextures();
     }
-    this.sphereMat.needsUpdate = true;
-    this.collarMat.needsUpdate = true;
-    this.rimMat.needsUpdate = true;
+    for (const material of [this.sphereMat, this.bodyMat, this.collarMat, this.rimMat]) {
+      material.needsUpdate = true;
+    }
   }
 
   setAutoRotate(enabled) {
@@ -313,12 +564,12 @@ export class OrnamentViewer {
   }
 
   resetView() {
-    const R = this.settings ? this.settings.diameter / 2 : 30;
-    const dist = R * 3.15 + 18;
-    this.camera.position.set(0, -dist, R * 0.62);
-    this.controls.target.set(0, 0, 0);
-    this.controls.minDistance = R * 1.35;
-    this.controls.maxDistance = R * 6.5;
+    const dims = this._dimensions();
+    const dist = dims.extent * 1.9 + 32;
+    this.camera.position.set(0, -dist, dims.targetZ + dims.extent * 0.32);
+    this.controls.target.set(0, 0, dims.targetZ);
+    this.controls.minDistance = dims.extent * 0.7;
+    this.controls.maxDistance = dims.extent * 6;
     this.controls.update();
   }
 

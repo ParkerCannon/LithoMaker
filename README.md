@@ -1,19 +1,24 @@
 # LithoOrb
 
-**Spherical lithophane ornaments from a single photo — free, local, and printable on a 0.4 mm nozzle.**
+**Lithophane ornaments from your photos — spheres, domes, and standing plaques. Free, local, and printable on a 0.4 mm nozzle.**
 
-LithoOrb is a small web app that runs on your own computer. Pick a photo, adjust how it wraps around a hollow sphere, watch the relief update in 3D, and export a watertight STL ready for your slicer.
+LithoOrb is a small web app that runs on your own computer. Pick one or more photos, choose a body, arrange the photos on a shared map, watch the relief update in 3D, and export a watertight STL ready for your slicer.
 
 > Everything runs locally. Photos are never uploaded anywhere.
 
 ## Features
 
-- **One-piece, watertight ornament** with a flat bottom ring, a top mounting collar and a bottom light opening.
-- **Three photo placements** — front only, front + back, or a full 360° wrap.
+- **Four ornament bodies** — sphere, dome, flat plaque, and curved plaque.
+- **Multiple photo layers** on one shared map, each with position, scale, rotation, fit, and opacity.
+- **Interactive photo map** — drag to move a layer, scroll to scale, Shift+scroll to rotate, double-click to reset.
+- **One-piece, watertight geometry** with a flat print bed contact surface.
+- **Sphere and dome** have a bottom light opening, optional top opening, and printable collars.
+- **Standing plaques** use a flared foot so they stay upright without supports.
+- **Three photo placements** for sphere and dome — front only, front + back, or a full 360° wrap.
 - **Azimuthal-equidistant projection** for front and front + back modes, so the photo keeps its proportions instead of stretching at the edges.
-- **Fine control** over diameter, wall thickness, opening sizes, collar geometry, photo size and position, edge feathering, tone, mesh detail and print hints.
-- **Hardware presets** for a ribbon loop with an LED underneath, or an LED inserted through the top.
-- **Live 3D preview** with orbit, zoom, backlight simulation, and a separate unwrapped photo map.
+- **Fine control** over dimensions, wall thickness, openings, photo size, tone, mesh detail, and print hints.
+- **Hardware presets** for a ribbon loop with an LED underneath, or an LED inserted through the top (sphere and dome).
+- **Live 3D preview** with orbit, zoom, backlight simulation, and separate photo-map and backlit views.
 - **Thickness calibration coupon** included with every export.
 - **Offline after install** — Three.js is vendored, there are no CDNs or accounts.
 - **Sensible defaults** for a 60 mm ornament with 0.8–2.8 mm walls and a 0.4 mm nozzle.
@@ -45,16 +50,49 @@ Then open <http://127.0.0.1:8765>.
 
 ## Workflow
 
-1. **Drop a photo** into the Photo card. JPG, PNG and WEBP up to 30 MB work; EXIF rotation is honoured.
-2. **Choose a placement.** Front only is the easiest to print and the default.
-3. **Fit the photo** with Contain, Cover or Stretch, then use Zoom and Pan. The Photo map tab shows exactly what will be embossed.
-4. **Tune the ornament** — diameter, walls, openings and collars. Applying a hardware preset is a good starting point.
-5. **Check the 3D relief and the Backlit tab**, then press **Export ZIP**.
-6. Slice `ornament.stl`, print, and hold it up to a light.
+1. **Add your photos** to the Photos card. JPG, PNG and WEBP up to 30 MB work; EXIF rotation is honoured. Drop several files at once or add more later.
+2. **Choose a body** — Sphere, Dome, Plaque or Curved — in the Ornament card.
+3. **Arrange the layers.** Select a layer in the list or on the photo map, then set its position, scale, rotation, fit and opacity. Later layers paint over earlier ones; use the arrow buttons to reorder the stack.
+4. **Fit the photo** with Contain, Cover or Stretch. On spheres and domes, also choose a placement and photo width/height. The Photo map tab shows exactly what will be embossed.
+5. **Tune the ornament** — dimensions, walls, openings or plaque foot. Applying a hardware preset is a good starting point for sphere and dome bodies.
+6. **Check the 3D relief and the Backlit tab**, then press **Export ZIP**.
+7. Slice `ornament.stl`, print, and hold it up to a light.
 
-Settings can be saved to and loaded from JSON with the **Save** and **Load** buttons.
+Settings can be saved to and loaded from JSON with the **Save** and **Load** buttons. Photo data stays in memory on the server and is cleared when the server stops.
 
-## Photo placement modes
+## Bodies
+
+| Body | Shape | Light path | Notes |
+| --- | --- | --- | --- |
+| **Sphere** | Hollow sphere with top and bottom openings plus collars | Bottom opening, with an optional top ribbon/LED collar | The original ornament. Front-only, front + back, or 360° wrap. |
+| **Dome** | Body of revolution with a solid base plate and a top opening | Bottom opening through the base plate | More photo area per footprint than a shallow sphere. |
+| **Plaque** | Upright flat panel on a flared foot | Displayed in reflected light; no internal light opening | Photo relief on the front face. Stable on a shelf or desk. |
+| **Curved** | Upright panel whose face bows forward | Like the plaque, but with a gently wrapped face | `Curve depth` controls the sagitta; zero gives a flat plaque. |
+
+Sphere and dome share the opening, collar and projection controls. Plaques replace those with width, face height, border, foot height, and foot depth; the curved variant adds a curve-depth control.
+
+Defaults: 60 mm sphere; 60 mm × 52 mm dome; 80 mm wide plaque with a 100 mm face on a 14 mm foot (114 mm overall, 28 mm deep); curved plaque with a 16 mm curve. Walls default to 0.8 mm at white, 2.8 mm at black and 2.2 mm outside the photo.
+
+## Photo layers
+
+Each photo is a layer on one shared greyscale map. Layers are composited bottom to top before the map is wrapped onto the body.
+
+| Control | What it does |
+| --- | --- |
+| **Position X / Y** | Moves the layer across the map. Values are fractions of the map half-width/height. |
+| **Scale** | Shrinks or enlarges the layer. |
+| **Rotation** | Rotates the layer in the map plane. |
+| **Fit** | `Contain` keeps the whole photo inside the map, `Cover` fills the map and crops, `Stretch` fills without preserving aspect. |
+| **Opacity** | Blends the layer with ones below it. |
+
+The photo map editor uses the same values as the sliders:
+
+- **Drag** a layer to move it.
+- **Scroll** to scale.
+- **Shift + scroll** to rotate.
+- **Double-click** to reset the selected layer.
+
+## Photo placement modes (sphere and dome)
 
 | Mode | Projection | Best for |
 | --- | --- | --- |
@@ -64,24 +102,29 @@ Settings can be saved to and loaded from JSON with the **Save** and **Load** but
 
 `Photo width` and `Photo height` are angular sizes in degrees. In front-only mode a 110° patch leaves a generous solid border around the picture. Values above roughly 200° wide or 170° tall start to run into the sides or the openings; the app warns you when that happens.
 
+Plaques do not use angular placement: their photo map covers the full rectangular front face, inside the solid border set by `Photo border`.
+
 ## Key controls
 
 | Group | Setting | What it does |
 | --- | --- | --- |
-| Photo | Placement, width, height, roll | Where and how large the photo appears. |
-| Fit & crop | Fit, zoom, pan | Crops or scales the source image inside the patch. |
-| Tone | Brightness, contrast, gamma, invert | Adjusts the grayscale used for thickness. |
-| Ornament | Diameter | Outer sphere diameter. |
+| Photos | Layer list | Select, reorder, or remove stacked photos. |
+| Photos | Layer position, scale, rotation, fit, opacity | Places each photo on the shared map. |
+| Ornament | Body | Sphere, dome, flat plaque, or curved plaque. |
+| Ornament | Diameter / dome height | Size of sphere or dome. |
+| Ornament | Plaque width, face height, border, foot height, foot depth | Size and stability of a standing plaque. |
+| Ornament | Curve depth | How far the curved plaque bows forward. |
 | Ornament | Wall at white / black | Thinnest and thickest parts of the photo relief. |
 | Ornament | Base wall | Thickness outside the photo. |
-| Openings | Top / bottom opening | Clear hole diameters. |
+| Projection | Placement, width, height, roll, feather | Where and how large the photo appears on a sphere or dome. |
+| Openings | Top / bottom opening | Clear hole diameters for sphere and dome. |
 | Openings | Collar wall, collar height | Material around each opening. |
 | Openings | Solid band at openings | Angle over which the wall blends to full thickness near a hole. |
+| Tone | Brightness, contrast, gamma, invert | Adjusts the greyscale used for thickness. |
+| Tone | Invert photo, Mirror photo | Flips the tonal sense or mirrors the sampling direction. |
 | Relief | Outside / inside | Emboss the photo on the outer or inner surface. |
 | Detail & print | Detail spacing | Approximate distance between mesh points. Smaller is smoother and larger. |
 | Detail & print | Nozzle, layer height | Used for warnings and the print notes in the ZIP. |
-
-Defaults: 60 mm sphere, 0.8 mm at white, 2.8 mm at black, 2.2 mm base wall, 8 mm top and 16 mm bottom openings, 1.6 mm collar wall, 3 mm collars, 0.5 mm detail spacing.
 
 Inverting is useful for black-background artwork: a lithophane is thinnest where the photo is brightest, so a white subject on black may need `Invert photo`.
 
@@ -94,7 +137,7 @@ Inverting is useful for black-background artwork: a lithophane is thinnest where
 | **Small 45 mm ornament** | Petite bauble with a ribbon hole and a 10 mm light opening. |
 | **Large 100 mm ornament** | Statement piece for a lamp base or a large LED puck. |
 
-Presets only change the listed values; your photo and tone settings stay as they are.
+Presets target the sphere and dome hardware openings. They only change the listed values; your photos, layers and tone settings stay as they are. Plaques use the foot controls instead and need no internal light opening.
 
 ## Printing
 
@@ -108,7 +151,11 @@ The model is designed around a **0.4 mm nozzle**:
 - 10–20 mm brim
 - No supports
 
-Print it with the **flat bottom ring on the bed** and the top collar pointing up. White or natural PLA/PETG transmits light best. The thinnest walls are delicate, so remove the brim carefully.
+**Sphere and dome:** print with the flat bottom ring on the bed and the top collar pointing up.
+
+**Plaques:** print with the flat foot on the bed and the photo facing forward. The flared foot is designed to keep the ornament from tipping; keep it solid. If the plaque is very tall and narrow, widen it or increase the foot depth.
+
+White or natural PLA/PETG transmits light best for sphere and dome bodies. The thinnest walls are delicate, so remove the brim carefully.
 
 If your slicer complains about the internal surface, lower the minimum wall slightly or increase mesh detail.
 
@@ -121,22 +168,21 @@ Every export includes `calibration.stl`: eight 12 × 12 mm tiles from **0.4 to 3
 | File | Contents |
 | --- | --- |
 | `ornament.stl` | The watertight binary STL, in millimetres. |
-| `settings.txt` | Every setting plus human-readable print notes. |
-| `preview.png` | A backlit simulation of the finished ornament. |
-| `photo_map.png` | The fitted, processed photo as it is projected. |
+| `settings.txt` | Every setting plus human-readable print notes for the selected body. |
+| `preview.png` | A backlit or reflected-light simulation of the finished ornament. |
+| `photo_map.png` | The composited photo map as it is projected. |
 | `calibration.stl` | The eight-tile thickness coupon. |
-| `source.txt` | The original file name, when available. |
+| `source.txt` | The original file name (or a summary for multiple layers), when available. |
 
 ## How it works
 
-The mesh is built as a closed shell:
+Every body is built as a closed shell:
 
-- An **outer surface** and an **inner surface** are sampled on the same angular grid, with the wall thickness taken from the photo at each direction.
-- The two surfaces are joined by a **flat annulus** at each opening, so there are no open edges.
-- Short cylindrical **collars** extend the openings and a flat **bottom ring** sits on the print bed.
-- The relief is embossed on the outside by default; switching to inside keeps the outside spherical.
+- **Sphere and dome:** an outer surface and an inner surface are sampled on the same angular grid, with wall thickness taken from the photo at each direction. The two surfaces are joined by a flat annulus at each opening, so there are no open edges. Cylindrical collars extend the openings.
+- **Plaques:** front and back faces share the same outline and are joined around the border. The front face carries the photo relief; the back is flat and flares into the foot. The whole panel is a single closed solid.
+- The relief is embossed on the outside by default; switching to inside keeps the outside smooth.
 
-Front patches use the azimuthal equidistant formula `ρ = angular distance from the patch centre`, with `x = ρ · cos(angle)` and `y = ρ · sin(angle)` scaled by the requested angular width and height. This preserves shapes near the edge of the picture. Full 360° mode uses longitude/latitude sampling with the seam at the back.
+Sphere and dome front patches use the azimuthal equidistant formula `ρ = angular distance from the patch centre`, with `x = ρ · cos(angle)` and `y = ρ · sin(angle)` scaled by the requested angular width and height. This preserves shapes near the edge of the picture. Full 360° mode uses longitude/latitude sampling with the seam at the back.
 
 Openings are reinforced by blending the wall to maximum thickness over the configured solid band, so the rims and collars stay strong. The inner surface stays smooth, which keeps the inside printable.
 
@@ -147,16 +193,16 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-The suite covers settings validation, projection orientation, mirroring and roll, watertightness in every placement and relief mode, STL headers and sizes, calibration tiles, ZIP contents and image tone controls.
+The suite covers settings validation, projection orientation, mirroring and roll, plaque sampling, watertightness for all four bodies, analytic mesh counts, preview texture layouts, multi-layer compositing and opacity, STL headers and sizes, calibration tiles, body-aware ZIP contents and print notes, and image tone controls.
 
 ## Project layout
 
 ```text
 litho/
   config.py      settings model, validation, presets
-  imaging.py     image loading, fitting, tone, preview PNGs
-  mapping.py     azimuthal / equirectangular sampling, thickness, textures
-  mesh.py        watertight shell construction and diagnostics
+  imaging.py     image loading, layer compositing, tone, preview PNGs
+  mapping.py     azimuthal / equirectangular / panel sampling, thickness, textures
+  mesh.py        watertight sphere, dome and plaque construction
   stl.py         binary STL writer and calibration coupon
   export.py      ZIP packaging and print notes
   server.py      FastAPI endpoints
@@ -164,7 +210,7 @@ web/
   index.html     layout
   style.css      styling
   app.js         UI state and API calls
-  js/viewer.js   Three.js preview
+  js/viewer.js   body-aware Three.js preview
   vendor/        vendored Three.js and OrbitControls (offline)
 tests/           pytest suite
 run.bat          Windows launcher
@@ -172,12 +218,12 @@ run.bat          Windows launcher
 
 ## Limits and roadmap
 
-LithoOrb v1 deliberately focuses on one thing: a single-photo, monochrome, spherical ornament.
+LithoOrb v1 deliberately focuses on monochrome lithophanes: spheres, domes, and standing plaques.
 
 - No colour or chromophane output.
-- No flat, curved, light-box or lamp-shade generators.
+- No lamp-shade or light-box generators.
 - Split-half printing is planned but not implemented yet; v1 exports one piece.
-- Photos are kept in memory only and disappear when the server stops.
+- Photos and layers are kept in memory only and disappear when the server stops.
 
 ## License
 

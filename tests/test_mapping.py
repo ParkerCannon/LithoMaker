@@ -1,5 +1,6 @@
 """Projection and image-mapping orientation tests."""
 
+import io
 import math
 
 import numpy as np
@@ -12,7 +13,9 @@ from litho.mapping import (
     FRONT,
     FRONT_RIGHT,
     UP,
+    body_textures,
     equirect_directions,
+    panel_thickness,
     sample_photo,
     thickness_map,
 )
@@ -129,3 +132,79 @@ def test_contain_letterboxes_and_alpha_follows_photo():
     assert image_map.alpha[0].max() == 0.0  # transparent top margin
     assert image_map.alpha[h // 2].min() == 1.0  # filled middle row
     assert image_map.gray.shape == image_map.alpha.shape
+
+
+def plaque_settings(**overrides) -> Settings:
+    base = dict(
+        body="flat",
+        panel_width=80.0,
+        panel_height=100.0,
+        panel_margin=6.0,
+        base_height=14.0,
+        foot_depth=28.0,
+        edge_softness=0.0,
+    )
+    base.update(overrides)
+    return Settings(**base)
+
+
+def panel_thickness_at(settings: Settings, image_map, fx: float, fy: float) -> float:
+    """Sample the plaque face at normalised photo coords (fx, fy)."""
+    z_center = (
+        settings.base_height
+        + settings.panel_margin
+        + settings.panel_inner_height / 2.0
+    )
+    x = fx * settings.panel_inner_width / 2.0
+    z = z_center + fy * settings.panel_inner_height / 2.0
+    return float(panel_thickness(np.array([x]), np.array([z]), settings, image_map)[0])
+
+
+def test_panel_photo_orientation_is_upright_and_not_mirrored():
+    s = plaque_settings()
+    image_map = prepare_map(quadrant_image(), s)
+
+    tl = panel_thickness_at(s, image_map, -0.5, 0.5)
+    tr = panel_thickness_at(s, image_map, 0.5, 0.5)
+    bl = panel_thickness_at(s, image_map, -0.5, -0.5)
+    br = panel_thickness_at(s, image_map, 0.5, -0.5)
+
+    assert tl == pytest.approx(s.max_thickness, abs=0.02)
+    assert br == pytest.approx(s.min_thickness, abs=0.02)
+    assert tl > tr > bl > br
+
+
+def test_panel_mirror_swaps_left_and_right():
+    s_plain = plaque_settings(mirror=False)
+    s_mirror = plaque_settings(mirror=True)
+    source = prepare_map(quadrant_image(), s_plain)
+    left_plain = panel_thickness_at(s_plain, source, -0.6, 0.0)
+    left_mirror = panel_thickness_at(s_mirror, source, -0.6, 0.0)
+    assert left_plain > left_mirror
+
+
+def test_curved_panel_accepts_the_same_photo_map():
+    s = plaque_settings(body="curved", curve_depth=16.0)
+    image_map = prepare_map(quadrant_image(), s)
+    tl = panel_thickness_at(s, image_map, -0.5, 0.5)
+    br = panel_thickness_at(s, image_map, 0.5, -0.5)
+    assert tl > br
+
+
+@pytest.mark.parametrize("body", ["sphere", "dome"])
+def test_revolution_bodies_use_equirectangular_textures(body):
+    s = Settings(body=body)
+    image_map = prepare_map(Image.new("L", (64, 64), 128), s)
+    relief, glow = body_textures(s, image_map, width=120)
+    expected = (120, max(64, 120 // 2))
+    assert Image.open(io.BytesIO(relief)).size == expected
+    assert Image.open(io.BytesIO(glow)).size == expected
+
+
+def test_panel_textures_cover_the_full_plaque_face():
+    s = plaque_settings()
+    image_map = prepare_map(Image.new("L", (64, 64), 128), s)
+    relief, glow = body_textures(s, image_map, width=100)
+    expected_height = int(round(100 * s.panel_total_height / s.panel_width))
+    assert Image.open(io.BytesIO(relief)).size == (100, expected_height)
+    assert Image.open(io.BytesIO(glow)).size == (100, expected_height)

@@ -6,8 +6,14 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from litho.config import Settings
-from litho.imaging import backlit_preview_png, map_preview_png, prepare_map
+from litho.config import LayerSpec, Settings
+from litho.imaging import (
+    LayerImage,
+    backlit_preview_png,
+    compose_map,
+    map_preview_png,
+    prepare_map,
+)
 
 
 def png_size(payload: bytes) -> tuple[int, int]:
@@ -75,3 +81,75 @@ def test_white_is_brighter_than_black_when_backlit():
         return float(np.asarray(Image.open(io.BytesIO(payload)).convert("L")).mean())
 
     assert mean_glow(255) > mean_glow(128) > mean_glow(0)
+
+
+def solid(value: int) -> Image.Image:
+    return Image.new("L", (200, 200), value)
+
+
+def test_layers_composite_in_stack_order_with_placement():
+    settings = Settings(body="flat")
+    bottom = LayerImage(solid(0), LayerSpec(image_id="black"))
+    top = LayerImage(
+        solid(255), LayerSpec(image_id="white", x=0.6, scale=0.3)
+    )
+    image_map = compose_map([bottom, top], settings)
+    h, w = image_map.gray.shape
+
+    # The centre of the small white layer sits at 80% of the canvas width.
+    assert float(image_map.gray[h // 2, int(w * 0.80)]) > 0.9
+    # Away from it the black base layer is still visible.
+    assert float(image_map.gray[h // 2, int(w * 0.15)]) < 0.1
+
+
+def test_layer_opacity_blends_with_the_layer_below():
+    settings = Settings(body="flat")
+    bottom = LayerImage(solid(0), LayerSpec(image_id="black"))
+    top = LayerImage(solid(255), LayerSpec(image_id="white", opacity=0.5))
+    image_map = compose_map([bottom, top], settings)
+    h, w = image_map.gray.shape
+    assert float(image_map.gray[h // 2, w // 2]) == pytest.approx(0.5, abs=0.05)
+
+
+def test_top_layer_fully_covers_an_opaque_layer_below():
+    settings = Settings(body="flat")
+    bottom = LayerImage(solid(255), LayerSpec(image_id="white"))
+    top = LayerImage(solid(0), LayerSpec(image_id="black"))
+    image_map = compose_map([bottom, top], settings)
+    h, w = image_map.gray.shape
+    assert float(image_map.gray[h // 2, w // 2]) < 0.05
+
+
+def test_stretch_layer_fills_the_whole_canvas():
+    settings = Settings(body="flat")
+    layer = LayerImage(
+        Image.new("L", (400, 200), 255),
+        LayerSpec(image_id="wide", fit="stretch"),
+    )
+    image_map = compose_map([layer], settings)
+    assert float(image_map.alpha.min()) == pytest.approx(1.0)
+
+
+def test_compose_applies_tone_and_invert():
+    settings = Settings(body="flat", invert=True)
+    layer = LayerImage(solid(255), LayerSpec(image_id="white"))
+    image_map = compose_map([layer], settings)
+    h, w = image_map.gray.shape
+    # Invert is applied inside the photo; transparent margins stay masked out.
+    assert float(image_map.gray[h // 2, w // 2]) < 0.05
+
+
+def test_rotated_layer_keeps_its_alpha_coverage():
+    settings = Settings(body="flat")
+    layer = LayerImage(
+        Image.new("L", (300, 200), 255),
+        LayerSpec(image_id="rotated", rotation=45.0, scale=0.6),
+    )
+    upright = compose_map(
+        [LayerImage(Image.new("L", (300, 200), 255), LayerSpec(image_id="x", scale=0.6))],
+        settings,
+    )
+    rotated = compose_map([layer], settings)
+    # Rotating a wide layer by 45 degrees changes its footprint but keeps coverage.
+    assert float(rotated.alpha.sum()) > 0.0
+    assert float(rotated.alpha.sum()) != pytest.approx(float(upright.alpha.sum()), rel=0.01)

@@ -6,7 +6,7 @@ from PIL import Image
 
 from litho.config import Settings
 from litho.imaging import prepare_map
-from litho.mesh import build_mesh, mesh_report
+from litho.mesh import build_mesh, mesh_counts, mesh_report
 
 
 def coarse_settings(**overrides) -> Settings:
@@ -76,3 +76,57 @@ def test_openings_are_actually_open():
     radial = np.linalg.norm(mesh.positions[:, :2], axis=1)
     top_cone = mesh.positions[:, 2] > settings.outer_radius * 0.95
     assert np.all(radial[top_cone] >= settings.top_hole / 2.0 - 1e-6)
+
+
+def body_settings(body: str) -> Settings:
+    return coarse_settings(
+        body=body,
+        panel_width=40.0,
+        panel_height=50.0,
+        panel_margin=4.0,
+        base_height=10.0,
+        foot_depth=18.0,
+        dome_height=26.0,
+        curve_depth=8.0,
+    )
+
+
+@pytest.mark.parametrize("body", ["sphere", "dome", "flat", "curved"])
+def test_each_body_is_a_closed_watertight_solid(body):
+    settings = body_settings(body)
+    mesh = build_mesh(settings, make_map(settings))
+    report = mesh_report(mesh)
+
+    assert report["open_edges"] == 0
+    assert report["nonmanifold_edges"] == 0
+    assert report["volume_mm3"] > 0
+    assert mesh.triangle_count > 0
+
+
+@pytest.mark.parametrize("body", ["sphere", "dome", "flat", "curved"])
+def test_analytic_counts_match_the_built_mesh(body):
+    settings = body_settings(body)
+    counts = mesh_counts(settings)
+    mesh = build_mesh(settings, make_map(settings))
+    assert counts["triangles"] == mesh.triangle_count
+    assert counts["vertices"] == mesh.vertex_count
+
+
+def test_panel_triangle_count_matches_plaque_math():
+    settings = body_settings("flat")
+    n_u, n_z = settings.panel_counts()
+    mesh = build_mesh(settings, make_map(settings))
+    assert mesh.triangle_count == 4 * n_u * n_z + 4 * n_u + 4 * n_z
+
+
+def test_panel_bounds_cover_the_requested_face():
+    settings = body_settings("curved")
+    mesh = build_mesh(settings, make_map(settings))
+    z = mesh.positions[:, 2]
+    assert z.min() == pytest.approx(0.0, abs=1e-9)
+    assert z.max() == pytest.approx(settings.panel_total_height, abs=1e-6)
+    # The curved front face is offset outward by the base wall, so the
+    # silhouette can exceed half the nominal width by that much.
+    assert np.max(mesh.positions[:, 0]) <= (
+        settings.panel_width / 2.0 + settings.base_thickness + 1e-6
+    )

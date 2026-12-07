@@ -15,10 +15,73 @@ from .stl import CALIBRATION_THICKNESSES, calibration_stl_bytes, mesh_to_stl_byt
 def print_notes(settings: Settings) -> str:
     nozzle = settings.nozzle
     layer = settings.layer_height
+    body = settings.body
+
+    if settings.is_panel:
+        orientation = [
+            "Print orientation:   flat foot on the bed, photo facing forward.",
+            "",
+            "The plaque stands on a flared foot and needs no supports. The",
+            "photo relief is on the front face; keep the foot solid so the",
+            "ornament does not tip forward.",
+        ]
+        dimensions = [
+            f"Panel width:         {settings.panel_width:.1f} mm",
+            f"Overall height:      {settings.panel_total_height:.1f} mm",
+            f"Photo opening:       {settings.panel_inner_width:.1f} x {settings.panel_inner_height:.1f} mm",
+            f"Foot depth:          {settings.foot_depth:.1f} mm",
+            f"Foot height:         {settings.base_height:.1f} mm",
+            f"Curve sagitta:       {settings.curve_depth:.1f} mm",
+        ]
+        geometry = [
+            "The plaque is a closed solid with a front relief surface and a",
+            "flat back. If your slicer warns about the internal relief,",
+            "enable 'detect thin walls' and reduce the minimum wall slightly.",
+        ]
+    elif body == "dome":
+        orientation = [
+            "Print orientation:   bottom opening on the bed, top collar up.",
+            "",
+            "The dome is a body of revolution with a solid base plate and a",
+            "small top collar. No supports are needed; the base plate rests",
+            "flat on the print bed.",
+        ]
+        dimensions = [
+            f"Base diameter:       {settings.diameter:.1f} mm",
+            f"Dome height:         {settings.dome_height:.1f} mm",
+            f"Overall height:      {settings.dome_height + settings.top_collar + settings.bottom_collar:.1f} mm",
+            f"Top opening:         {settings.top_hole:.1f} mm",
+            f"Bottom opening:      {settings.bottom_hole:.1f} mm",
+        ]
+        geometry = [
+            "The shell is a closed solid with a bottom light opening and an",
+            "optional top collar. The base ring is planar, so no supports are",
+            "needed. If your slicer warns about the internal relief, enable",
+            "'detect thin walls' and reduce the minimum wall thickness slightly.",
+        ]
+    else:
+        orientation = [
+            "Print orientation:   flat bottom ring on the bed, top ribbon/LED",
+            "                     collar pointing up.",
+            "",
+            "The shell is a closed solid with two openings. The bottom ring is",
+            "planar, so no supports are needed. If your slicer warns about the",
+            "internal relief, enable 'detect thin walls' and reduce the minimum",
+            "wall thickness slightly.",
+        ]
+        dimensions = [
+            f"Outer diameter:      {settings.diameter:.1f} mm",
+            f"Overall height:      {2 * settings.outer_radius + settings.top_collar + settings.bottom_collar:.1f} mm",
+            f"Top opening:         {settings.top_hole:.1f} mm",
+            f"Bottom opening:      {settings.bottom_hole:.1f} mm",
+        ]
+        geometry = []
+
     lines = [
         "LithoOrb print notes",
         "===================",
         "",
+        f"Body:                {body}",
         f"Nozzle:              {nozzle:.2f} mm",
         f"Layer height:        {layer:.2f} mm",
         "Wall generator:      Arachne (or 'detect thin walls')",
@@ -28,20 +91,12 @@ def print_notes(settings: Settings) -> str:
         "Brim:                10-20 mm",
         "Supports:            none",
         "",
-        "Print orientation:   flat bottom ring on the bed, top ribbon/LED",
-        "                     collar pointing up.",
-        "",
-        "The shell is a closed solid with two openings. The bottom ring is",
-        "planar, so no supports are needed. If your slicer warns about the",
-        "internal relief, enable 'detect thin walls' and reduce the minimum",
-        "wall thickness slightly.",
+        *orientation,
+        *([""] + geometry if geometry else []),
         "",
         f"Wall range:          {settings.min_thickness:.2f} - {settings.max_thickness:.2f} mm",
         f"Base wall:           {settings.base_thickness:.2f} mm",
-        f"Outer diameter:      {settings.diameter:.1f} mm",
-        f"Overall height:      {2 * settings.outer_radius + settings.top_collar + settings.bottom_collar:.1f} mm",
-        f"Top opening:         {settings.top_hole:.1f} mm",
-        f"Bottom opening:      {settings.bottom_hole:.1f} mm",
+        *dimensions,
         "",
         "Thickness calibration coupon (separate file, optional):",
         "Eight 12 x 12 mm tiles, left to right, are",

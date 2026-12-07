@@ -15,7 +15,7 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image, ImageOps
 
-from .config import Settings
+from .config import LayerSpec, Settings
 
 CANVAS_LONG_SIDE = 1400
 
@@ -30,6 +30,14 @@ class ImageMap:
         return self.gray.shape[1], self.gray.shape[0]
 
 
+@dataclass
+class LayerImage:
+    """A source image plus its placement on the shared photo map."""
+
+    image: Image.Image
+    spec: LayerSpec
+
+
 def load_source(data: bytes) -> Image.Image:
     """Decode an uploaded image, honour EXIF rotation and flatten alpha."""
     img = Image.open(io.BytesIO(data))
@@ -42,7 +50,7 @@ def load_source(data: bytes) -> Image.Image:
 
 
 def _canvas_size(settings: Settings) -> tuple[int, int]:
-    aspect = settings.picture_width / settings.picture_height
+    aspect = settings.map_aspect
     if aspect >= 1.0:
         w = CANVAS_LONG_SIDE
         h = max(240, int(round(w / aspect)))
@@ -101,6 +109,74 @@ def prepare_map(source: Image.Image | bytes, settings: Settings) -> ImageMap:
     value = np.clip(value, 0.0, 1.0)
 
     return ImageMap(gray=value.astype(np.float32), alpha=np.clip(alpha, 0.0, 1.0))
+
+
+def _apply_tone(gray: np.ndarray, settings: Settings) -> np.ndarray:
+    value = (gray - 0.5) * (1.0 + settings.contrast) + 0.5 + settings.brightness
+    value = np.clip(value, 0.0, 1.0)
+    if settings.gamma != 1.0:
+        value = np.power(value, settings.gamma)
+    if settings.invert:
+        value = 1.0 - value
+    return np.clip(value, 0.0, 1.0).astype(np.float32)
+
+
+def compose_map(layers: list[LayerImage], settings: Settings) -> ImageMap:
+    """Composite one or more placed photos into the shared photo map.
+
+    Each layer is fitted to the canvas, then scaled, rotated and offset.  The
+    first layer is at the bottom of the stack; later layers paint over it.
+    """
+    width, height = _canvas_size(settings)
+    if not layers:
+        return ImageMap(
+            gray=np.zeros((8, 8), np.float32), alpha=np.zeros((8, 8), np.float32)
+        )
+
+    gray_canvas = np.zeros((height, width), np.float32)
+    alpha_canvas = np.zeros((height, width), np.float32)
+
+    for layer in layers:
+        img = layer.image.convert("L")
+        spec = layer.spec
+        sw, sh = img.size
+        if spec.fit == "stretch":
+            sx = width / sw * spec.scale
+            sy = height / sh * spec.scale
+        else:
+            base = (
+                min(width / sw, height / sh)
+                if spec.fit == "contain"
+                else max(width / sw, height / sh)
+            )
+            sx = sy = base * spec.scale
+
+        nw = max(1, int(round(sw * sx)))
+        nh = max(1, int(round(sh * sy)))
+        scaled = img.resize((nw, nh), Image.Resampling.LANCZOS)
+        if abs(spec.rotation) > 0.01:
+            scaled = scaled.rotate(
+                spec.rotation, resample=Image.Resampling.BICUBIC, expand=True
+            )
+        lw, lh = scaled.size
+
+        cx = width / 2.0 + spec.x * width / 2.0
+        cy = height / 2.0 - spec.y * height / 2.0
+        x0 = int(round(cx - lw / 2.0))
+        y0 = int(round(cy - lh / 2.0))
+
+        layer_gray = Image.new("L", (width, height), 0)
+        layer_mask = Image.new("L", (width, height), 0)
+        layer_gray.paste(scaled, (x0, y0))
+        layer_mask.paste(Image.new("L", (lw, lh), 255), (x0, y0))
+
+        g = np.asarray(layer_gray, dtype=np.float32) / 255.0
+        a = np.asarray(layer_mask, dtype=np.float32) / 255.0 * spec.opacity
+        gray_canvas = gray_canvas * (1.0 - a) + g * a
+        alpha_canvas = alpha_canvas + a * (1.0 - alpha_canvas)
+
+    value = _apply_tone(gray_canvas, settings)
+    return ImageMap(gray=value, alpha=np.clip(alpha_canvas, 0.0, 1.0))
 
 
 def map_preview_png(image_map: ImageMap, max_width: int = 900) -> bytes:

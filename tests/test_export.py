@@ -75,3 +75,49 @@ def test_ornament_stl_triangle_count_matches_mesh():
     count = struct.unpack("<I", data[80:84])[0]
     assert len(data) == 84 + 50 * count
     assert count > 1000
+
+
+def plaque_settings() -> Settings:
+    return Settings(
+        body="flat",
+        texel=2.0,
+        min_thickness=0.8,
+        max_thickness=2.4,
+        base_thickness=1.2,
+        panel_width=40.0,
+        panel_height=50.0,
+        panel_margin=4.0,
+        base_height=10.0,
+        foot_depth=18.0,
+    )
+
+
+def test_print_notes_describe_each_body():
+    panel = print_notes(plaque_settings())
+    assert "Body:                flat" in panel
+    assert "Panel width:" in panel
+    assert "Foot depth:" in panel
+    assert "Dome height:" not in panel
+
+    dome = print_notes(Settings(body="dome", texel=2.0))
+    assert "Body:                dome" in dome
+    assert "Dome height:" in dome
+    assert "Base diameter:" in dome
+
+    curved = print_notes(plaque_settings().model_copy(update={"body": "curved"}))
+    assert "Curve sagitta:" in curved
+
+
+def test_curved_plaque_export_is_a_complete_zip():
+    settings = plaque_settings().model_copy(update={"body": "curved", "curve_depth": 8.0})
+    image_map = prepare_map(Image.new("L", (96, 96), 128), settings)
+    payload = build_export_zip(settings, image_map, "plaque.png")
+    with zipfile.ZipFile(io.BytesIO(payload)) as zf:
+        names = set(zf.namelist())
+        assert "ornament.stl" in names
+        settings_text_data = zf.read("settings.txt").decode()
+        assert "body = curved" in settings_text_data
+        assert "Curve sagitta:" in settings_text_data
+        data = zf.read("ornament.stl")
+        assert data[:8] == b"LithoOrb"
+        assert struct.unpack("<I", data[80:84])[0] > 1000

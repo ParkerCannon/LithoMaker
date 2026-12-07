@@ -19,10 +19,19 @@ from PIL import Image
 from pydantic import BaseModel, Field
 
 from . import __version__
-from .config import PRESETS, Settings, preset_settings
+from .config import PRESETS, LayerSpec, Settings, preset_settings
 from .export import build_export_zip
-from .imaging import ImageMap, backlit_preview_png, load_source, map_preview_png, prepare_map
-from .mapping import sphere_textures
+from .imaging import (
+    ImageMap,
+    LayerImage,
+    backlit_preview_png,
+    compose_map,
+    load_source,
+    map_preview_png,
+    prepare_map,
+)
+from .mapping import body_textures
+from .mesh import mesh_counts
 from .stl import calibration_stl_bytes
 
 log = logging.getLogger("litho")
@@ -59,11 +68,13 @@ _MAX_IMAGES = 24
 
 class PreviewRequest(BaseModel):
     image_id: str | None = None
+    layers: list[LayerSpec] = Field(default_factory=list)
     settings: Settings = Field(default_factory=Settings)
 
 
 class ExportRequest(BaseModel):
-    image_id: str
+    image_id: str | None = None
+    layers: list[LayerSpec] = Field(default_factory=list)
     settings: Settings = Field(default_factory=Settings)
 
 
@@ -97,11 +108,43 @@ def _get_image(image_id: str) -> StoredImage:
         raise HTTPException(404, "That image is no longer loaded. Please upload it again.") from exc
 
 
+def _request_layers(request: PreviewRequest | ExportRequest) -> list[LayerSpec]:
+    return list(getattr(request, "layers", None) or [])
+
+
+def _resolve_layers(request: PreviewRequest | ExportRequest) -> list[LayerImage]:
+    layers: list[LayerImage] = []
+    for spec in _request_layers(request):
+        stored = _get_image(spec.image_id)
+        layers.append(LayerImage(image=load_source(stored.data), spec=spec))
+    return layers
+
+
+def _has_photo(request: PreviewRequest | ExportRequest) -> bool:
+    return bool(_request_layers(request)) or bool(getattr(request, "image_id", None))
+
+
 def _image_map(request: PreviewRequest | ExportRequest | CalibrationRequest) -> ImageMap:
+    layers = _request_layers(request)
+    if layers:
+        return compose_map(_resolve_layers(request), request.settings)
     image_id = getattr(request, "image_id", None)
     if not image_id:
         return ImageMap(gray=np.zeros((8, 8), np.float32), alpha=np.zeros((8, 8), np.float32))
     return prepare_map(_get_image(image_id).data, request.settings)
+
+
+def _source_name(request: PreviewRequest | ExportRequest) -> str:
+    layers = _request_layers(request)
+    if layers:
+        first = _get_image(layers[0].image_id).name
+        if len(layers) == 1:
+            return first
+        return f"{first} + {len(layers) - 1} more"
+    image_id = getattr(request, "image_id", None)
+    if image_id:
+        return _get_image(image_id).name
+    return ""
 
 
 def _data_url(png: bytes) -> str:
@@ -109,33 +152,87 @@ def _data_url(png: bytes) -> str:
 
 
 def _stats(settings: Settings) -> dict:
-    n_phi, n_theta = settings.ring_counts()
-    triangles = 4 * n_phi * (n_theta + 3)
-    height = settings.diameter + settings.top_collar + settings.bottom_collar
+    counts = mesh_counts(settings)
+    if settings.is_panel:
+        n_u, n_z = settings.panel_counts()
+        outer = settings.panel_width
+        height = settings.panel_total_height
+        inner = None
+        top_opening = None
+        bottom_opening = None
+        depth = settings.foot_depth + settings.max_thickness
+        texel = settings.panel_width / n_u
+    elif settings.body == "dome":
+        n_phi, n_theta = settings.dome_counts()
+        outer = settings.diameter
+        height = settings.dome_height + settings.top_collar + settings.bottom_collar
+        inner = max(0.0, 2.0 * (settings.outer_radius - settings.max_thickness))
+        top_opening = settings.top_hole
+        bottom_opening = settings.bottom_hole
+        depth = None
+        texel = math.pi * settings.diameter / n_phi
+    else:
+        n_phi, n_theta = settings.ring_counts()
+        outer = settings.diameter
+        height = settings.diameter + settings.top_collar + settings.bottom_collar
+        inner = settings.inner_radius * 2.0
+        top_opening = settings.top_hole
+        bottom_opening = settings.bottom_hole
+        depth = None
+        texel = math.pi * settings.diameter / n_phi
+
     return {
-        "outer_diameter": round(settings.diameter, 2),
+        "body": settings.body,
+        "outer_diameter": round(outer, 2),
         "overall_height": round(height, 2),
-        "inner_diameter": round(settings.inner_radius * 2, 2),
-        "top_opening": round(settings.top_hole, 2),
-        "bottom_opening": round(settings.bottom_hole, 2),
+        "inner_diameter": None if inner is None else round(inner, 2),
+        "depth": None if depth is None else round(depth, 2),
+        "top_opening": None if top_opening is None else round(top_opening, 2),
+        "bottom_opening": None if bottom_opening is None else round(bottom_opening, 2),
         "wall_min": settings.min_thickness,
         "wall_max": settings.max_thickness,
-        "texel": round(math.pi * settings.diameter / n_phi, 3),
-        "segments": [n_phi, n_theta],
-        "triangles": triangles,
-        "stl_mb": round(triangles * 50 / 1_000_000, 1),
+        "texel": round(texel, 3),
+        "segments": [n_u, n_z] if settings.is_panel else [n_phi, n_theta],
+        "triangles": counts["triangles"],
+        "stl_mb": round(counts["triangles"] * 50 / 1_000_000, 1),
     }
 
 
 def _warnings(settings: Settings) -> list[str]:
     notes: list[str] = []
-    n_phi, _ = settings.ring_counts()
-    actual = math.pi * settings.diameter / n_phi
-    if actual > settings.nozzle * 1.6:
-        notes.append(
-            f"Mesh resolution is {actual:.2f} mm per point; at 0.4 mm nozzle this is coarse. "
-            "Lower 'Detail spacing' for smoother shading."
-        )
+    if settings.is_panel:
+        n_u, _ = settings.panel_counts()
+        actual = settings.panel_width / n_u
+        if actual > settings.nozzle * 1.6:
+            notes.append(
+                f"Mesh resolution is {actual:.2f} mm per point; at {settings.nozzle:.1f} mm nozzle this is coarse. "
+                "Lower 'Detail spacing' for smoother shading."
+            )
+        if settings.base_height < 6.0 and settings.foot_depth < settings.panel_width * 0.3:
+            notes.append("The foot is small for a free-standing plaque; increase foot height or depth for stability.")
+        if settings.body == "flat" and settings.panel_height > settings.panel_width * 1.8:
+            notes.append("This plaque is very tall and narrow; it may tip forward. Widen it or add a deeper foot.")
+        if settings.curve_depth > 0 and settings.body == "curved" and settings.curve_depth > settings.panel_width * 0.5:
+            notes.append("A strong curve wraps the photo edges away from the viewer; check the preview.")
+    else:
+        if settings.body == "dome":
+            n_phi, _ = settings.dome_counts()
+            actual = math.pi * settings.diameter / n_phi
+            if settings.dome_height < settings.diameter * 0.45:
+                notes.append("This dome is quite shallow; increase dome height for more photo area.")
+        else:
+            n_phi, _ = settings.ring_counts()
+            actual = math.pi * settings.diameter / n_phi
+        if actual > settings.nozzle * 1.6:
+            notes.append(
+                f"Mesh resolution is {actual:.2f} mm per point; at {settings.nozzle:.1f} mm nozzle this is coarse. "
+                "Lower 'Detail spacing' for smoother shading."
+            )
+        if settings.placement == "front" and settings.picture_width > 200:
+            notes.append("Photo width above 200 degrees wraps around the sides in front-only mode.")
+        if settings.placement == "front" and settings.picture_height > 170:
+            notes.append("Photo height above 170 degrees reaches the openings; its corners may be cut off.")
+
     if settings.min_thickness < settings.nozzle * 1.6:
         notes.append(
             f"{settings.min_thickness:.2f} mm minimum wall is very thin for a {settings.nozzle:.1f} mm nozzle. "
@@ -144,10 +241,6 @@ def _warnings(settings: Settings) -> list[str]:
     contrast = settings.max_thickness - settings.min_thickness
     if contrast < 1.2:
         notes.append("Thickness range is narrow; the photo will look flat when backlit.")
-    if settings.placement == "front" and settings.picture_width > 200:
-        notes.append("Photo width above 200 degrees wraps around the sides in front-only mode.")
-    if settings.placement == "front" and settings.picture_height > 170:
-        notes.append("Photo height above 170 degrees reaches the openings; its corners may be cut off.")
     if settings.base_thickness >= settings.max_thickness - 0.01:
         notes.append("Base wall equals maximum thickness, so the area outside the photo will be dark.")
     return notes
@@ -201,16 +294,18 @@ async def upload_image(file: UploadFile = File(...)) -> dict:
 def preview(request: PreviewRequest) -> dict:
     settings = request.settings
     image_map = _image_map(request)
+    has_photo = _has_photo(request)
     try:
-        relief, glow = sphere_textures(settings, image_map, width=PREVIEW_WIDTH)
+        relief, glow = body_textures(settings, image_map, width=PREVIEW_WIDTH)
         result = {
+            "body": settings.body,
             "relief": _data_url(relief),
             "glow": _data_url(glow),
-            "map": _data_url(map_preview_png(image_map, max_width=900)) if request.image_id else None,
+            "map": _data_url(map_preview_png(image_map, max_width=900)) if has_photo else None,
             "stats": _stats(settings),
             "warnings": _warnings(settings),
         }
-        if request.image_id:
+        if has_photo:
             result["backlit"] = _data_url(backlit_preview_png(image_map, settings, width=620))
         return result
     except ValueError as exc:
@@ -221,11 +316,12 @@ def preview(request: PreviewRequest) -> dict:
 def export(request: ExportRequest) -> Response:
     settings = request.settings
     image_map = _image_map(request)
+    source_name = _source_name(request)
     try:
-        payload = build_export_zip(settings, image_map, _get_image(request.image_id).name)
+        payload = build_export_zip(settings, image_map, source_name)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    filename = _filename(_get_image(request.image_id).name)
+    filename = _filename(source_name or "ornament")
     return Response(
         content=payload,
         media_type="application/zip",

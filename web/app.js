@@ -1,72 +1,86 @@
-import { OrnamentViewer } from './js/viewer.js';
+import { OrnamentViewer } from './js/viewer.js?v=5';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 
 // ---------------------------------------------------------------------------
 // Control schema
 // ---------------------------------------------------------------------------
-const CONTROL_GROUPS = {
-  photo: [
-    { key: 'picture_width', label: 'Photo width', unit: '°', min: 10, max: 360, step: 1, decimals: 0 },
-    { key: 'picture_height', label: 'Photo height', unit: '°', min: 10, max: 180, step: 1, decimals: 0 },
-    { key: 'roll', label: 'Rotate photo', unit: '°', min: -180, max: 180, step: 1, decimals: 0 },
-    { key: 'edge_softness', label: 'Edge feather', unit: '°', min: 0, max: 30, step: 0.5, decimals: 1 },
+const PHOTO_CONTROLS = [
+  { key: 'picture_width', label: 'Photo width', unit: '°', min: 10, max: 360, step: 1, decimals: 0 },
+  { key: 'picture_height', label: 'Photo height', unit: '°', min: 10, max: 180, step: 1, decimals: 0 },
+  { key: 'roll', label: 'Rotate projection', unit: '°', min: -180, max: 180, step: 1, decimals: 0 },
+  { key: 'edge_softness', label: 'Edge feather', unit: '°', min: 0, max: 30, step: 0.5, decimals: 1 },
+];
+
+const LAYER_CONTROLS = [
+  { key: 'x', label: 'Position X', unit: '', min: -2, max: 2, step: 0.01, decimals: 2 },
+  { key: 'y', label: 'Position Y', unit: '', min: -2, max: 2, step: 0.01, decimals: 2 },
+  { key: 'scale', label: 'Scale', unit: '×', min: 0.05, max: 6, step: 0.01, decimals: 2 },
+  { key: 'rotation', label: 'Rotation', unit: '°', min: -180, max: 180, step: 1, decimals: 0 },
+  { key: 'opacity', label: 'Opacity', unit: '', min: 0, max: 1, step: 0.01, decimals: 2 },
+];
+
+const TONE_CONTROLS = [
+  { key: 'brightness', label: 'Brightness', unit: '', min: -1, max: 1, step: 0.01, decimals: 2 },
+  { key: 'contrast', label: 'Contrast', unit: '', min: -1, max: 1, step: 0.01, decimals: 2 },
+  { key: 'gamma', label: 'Midtones (gamma)', unit: '', min: 0.2, max: 3, step: 0.05, decimals: 2 },
+];
+
+const QUALITY_CONTROLS = [
+  { key: 'texel', label: 'Detail spacing', unit: 'mm', min: 0.25, max: 2, step: 0.05, decimals: 2 },
+  { key: 'nozzle', label: 'Nozzle (for notes)', unit: 'mm', min: 0.2, max: 1.2, step: 0.05, decimals: 2 },
+  { key: 'layer_height', label: 'Layer height (notes)', unit: 'mm', min: 0.04, max: 0.4, step: 0.01, decimals: 2 },
+];
+
+const WALL_CONTROLS = [
+  { key: 'min_thickness', label: 'Wall at white', unit: 'mm', min: 0.4, max: 3, step: 0.05, decimals: 2 },
+  { key: 'max_thickness', label: 'Wall at black', unit: 'mm', min: 0.8, max: 8, step: 0.05, decimals: 2 },
+  { key: 'base_thickness', label: 'Base wall (no photo)', unit: 'mm', min: 0.4, max: 8, step: 0.05, decimals: 2 },
+];
+
+const BODY_CONTROLS = {
+  sphere: [
+    { key: 'diameter', label: 'Sphere diameter', unit: 'mm', min: 25, max: 200, step: 0.5, decimals: 1 },
+    ...WALL_CONTROLS,
   ],
-  fit: [
-    { key: 'zoom', label: 'Zoom', unit: '×', min: 0.2, max: 5, step: 0.05, decimals: 2 },
-    { key: 'pan_x', label: 'Pan horizontally', unit: '', min: -1, max: 1, step: 0.01, decimals: 2 },
-    { key: 'pan_y', label: 'Pan vertically', unit: '', min: -1, max: 1, step: 0.01, decimals: 2 },
+  dome: [
+    { key: 'diameter', label: 'Base diameter', unit: 'mm', min: 25, max: 200, step: 0.5, decimals: 1 },
+    { key: 'dome_height', label: 'Dome height', unit: 'mm', min: 15, max: 180, step: 0.5, decimals: 1 },
+    ...WALL_CONTROLS,
   ],
-  tone: [
-    { key: 'brightness', label: 'Brightness', unit: '', min: -1, max: 1, step: 0.01, decimals: 2 },
-    { key: 'contrast', label: 'Contrast', unit: '', min: -1, max: 1, step: 0.01, decimals: 2 },
-    { key: 'gamma', label: 'Midtones (gamma)', unit: '', min: 0.2, max: 3, step: 0.05, decimals: 2 },
+  flat: [
+    { key: 'panel_width', label: 'Plaque width', unit: 'mm', min: 20, max: 240, step: 1, decimals: 1 },
+    { key: 'panel_height', label: 'Face height', unit: 'mm', min: 20, max: 240, step: 1, decimals: 1 },
+    { key: 'panel_margin', label: 'Photo border', unit: 'mm', min: 0, max: 30, step: 0.5, decimals: 1 },
+    { key: 'base_height', label: 'Foot height', unit: 'mm', min: 0, max: 70, step: 0.5, decimals: 1 },
+    { key: 'foot_depth', label: 'Foot depth', unit: 'mm', min: 0, max: 120, step: 0.5, decimals: 1 },
+    ...WALL_CONTROLS,
   ],
-  body: [
-    { key: 'diameter', label: 'Sphere diameter', unit: 'mm', min: 25, max: 150, step: 0.5, decimals: 1 },
-    { key: 'min_thickness', label: 'Wall at white', unit: 'mm', min: 0.4, max: 3, step: 0.05, decimals: 2 },
-    { key: 'max_thickness', label: 'Wall at black', unit: 'mm', min: 0.8, max: 8, step: 0.05, decimals: 2 },
-    { key: 'base_thickness', label: 'Base wall (no photo)', unit: 'mm', min: 0.4, max: 8, step: 0.05, decimals: 2 },
-  ],
-  openings: [
-    { key: 'top_hole', label: 'Top opening', unit: 'mm', min: 2, max: 50, step: 0.5, decimals: 1 },
-    { key: 'bottom_hole', label: 'Bottom opening', unit: 'mm', min: 2, max: 60, step: 0.5, decimals: 1 },
-    { key: 'collar_wall', label: 'Collar wall', unit: 'mm', min: 0.8, max: 8, step: 0.1, decimals: 1 },
-    { key: 'top_collar', label: 'Top collar height', unit: 'mm', min: 0, max: 20, step: 0.5, decimals: 1 },
-    { key: 'bottom_collar', label: 'Bottom collar height', unit: 'mm', min: 0, max: 20, step: 0.5, decimals: 1 },
-    { key: 'hole_margin', label: 'Solid band at openings', unit: '°', min: 2, max: 30, step: 0.5, decimals: 1 },
-  ],
-  quality: [
-    { key: 'texel', label: 'Detail spacing', unit: 'mm', min: 0.25, max: 2, step: 0.05, decimals: 2 },
-    { key: 'nozzle', label: 'Nozzle (for notes)', unit: 'mm', min: 0.2, max: 1.2, step: 0.05, decimals: 2 },
-    { key: 'layer_height', label: 'Layer height (notes)', unit: 'mm', min: 0.04, max: 0.4, step: 0.01, decimals: 2 },
+  curved: [
+    { key: 'panel_width', label: 'Plaque width', unit: 'mm', min: 20, max: 240, step: 1, decimals: 1 },
+    { key: 'panel_height', label: 'Face height', unit: 'mm', min: 20, max: 240, step: 1, decimals: 1 },
+    { key: 'panel_margin', label: 'Photo border', unit: 'mm', min: 0, max: 30, step: 0.5, decimals: 1 },
+    { key: 'base_height', label: 'Foot height', unit: 'mm', min: 0, max: 70, step: 0.5, decimals: 1 },
+    { key: 'foot_depth', label: 'Foot depth', unit: 'mm', min: 0, max: 120, step: 0.5, decimals: 1 },
+    { key: 'curve_depth', label: 'Curve depth', unit: 'mm', min: 0, max: 160, step: 0.5, decimals: 1 },
+    ...WALL_CONTROLS,
   ],
 };
 
-const SEGMENTS = {
-  placement: {
-    element: 'seg-placement',
-    options: [
-      { value: 'front', label: 'Front only' },
-      { value: 'front_back', label: 'Front + back' },
-      { value: 'full', label: '360° wrap' },
-    ],
-  },
-  fit: {
-    element: 'seg-fit',
-    options: [
-      { value: 'contain', label: 'Contain' },
-      { value: 'cover', label: 'Cover' },
-      { value: 'stretch', label: 'Stretch' },
-    ],
-  },
-  relief_side: {
-    element: 'seg-relief',
-    options: [
-      { value: 'outer', label: 'Relief outside' },
-      { value: 'inner', label: 'Relief inside' },
-    ],
-  },
+const SPHERE_OPENINGS = [
+  { key: 'top_hole', label: 'Top opening', unit: 'mm', min: 2, max: 60, step: 0.5, decimals: 1 },
+  { key: 'bottom_hole', label: 'Bottom opening', unit: 'mm', min: 2, max: 60, step: 0.5, decimals: 1 },
+  { key: 'collar_wall', label: 'Collar wall', unit: 'mm', min: 0.8, max: 8, step: 0.1, decimals: 1 },
+  { key: 'top_collar', label: 'Top collar height', unit: 'mm', min: 0, max: 25, step: 0.5, decimals: 1 },
+  { key: 'bottom_collar', label: 'Bottom collar height', unit: 'mm', min: 0, max: 25, step: 0.5, decimals: 1 },
+  { key: 'hole_margin', label: 'Solid band at openings', unit: '°', min: 2, max: 45, step: 0.5, decimals: 1 },
+];
+
+const OPENING_CONTROLS = {
+  sphere: SPHERE_OPENINGS,
+  dome: SPHERE_OPENINGS,
+  flat: [],
+  curved: [],
 };
 
 const TOGGLES = [
@@ -74,14 +88,21 @@ const TOGGLES = [
   { key: 'mirror', label: 'Mirror photo' },
 ];
 
+const BODY_LABELS = {
+  sphere: 'Sphere',
+  dome: 'Dome',
+  flat: 'Flat plaque',
+  curved: 'Curved plaque',
+};
+
 // ---------------------------------------------------------------------------
 // State
 // ---------------------------------------------------------------------------
 let defaults = {};
 let presets = [];
 let settings = {};
-let imageId = null;
-let imageMeta = null;
+let layers = [];
+let selectedLayerId = null;
 let previewData = null;
 let previewTimer = null;
 let previewController = null;
@@ -90,15 +111,17 @@ let activeTab = '3d';
 let backlitOn = false;
 let viewer = null;
 let toastTimer = null;
+let layerUid = 0;
+let segmentRefreshers = [];
 
 const els = {
   sidebar: $('#sidebar'),
   dropzone: $('#dropzone'),
-  fileInput: $('#file-input'),
-  thumb: $('#thumb'),
   dropEmpty: $('#drop-empty'),
+  fileInput: $('#file-input'),
   photoTag: $('#photo-tag'),
   sizeTag: $('#size-tag'),
+  layerList: $('#layer-list'),
   presetSelect: $('#preset-select'),
   presetDesc: $('#preset-desc'),
   applyPreset: $('#btn-apply-preset'),
@@ -107,9 +130,13 @@ const els = {
   statsGrid: $('#stats-grid'),
   warningsCard: $('#warnings-card'),
   warningsList: $('#warnings-list'),
+  mapWrap: $('#map-wrap'),
+  mapCanvas: $('#map-canvas'),
   mapImage: $('#map-image'),
+  mapOverlay: $('#map-overlay'),
   backlitImage: $('#backlit-image'),
   emptyStage: $('#empty-stage'),
+  stage: $('#stage'),
   stageHint: $('#stage-hint'),
   viewerFoot: $('#viewer-foot'),
   busy: $('#busy'),
@@ -119,7 +146,10 @@ const els = {
   backlightBtn: $('#btn-backlight'),
   autorotateBtn: $('#btn-autorotate'),
   resetViewBtn: $('#btn-reset-view'),
+  resetLayerBtn: $('#btn-reset-layer'),
   resetBtn: $('#btn-reset'),
+  projectionBlock: $('#projection-block'),
+  openingsBlock: $('#openings-block'),
 };
 
 // ---------------------------------------------------------------------------
@@ -161,10 +191,31 @@ function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
+function selectedLayer() {
+  return layers.find((layer) => layer.uid === selectedLayerId) || null;
+}
+
+function isPanel() {
+  return settings.body === 'flat' || settings.body === 'curved';
+}
+
+function panelTotalHeight() {
+  return (settings.base_height || 0) + (settings.panel_height || 0);
+}
+
+function currentMapAspect() {
+  if (isPanel()) {
+    const innerW = Math.max(1, settings.panel_width - 2 * settings.panel_margin);
+    const innerH = Math.max(1, settings.panel_height - 2 * settings.panel_margin);
+    return innerW / innerH;
+  }
+  return Math.max(0.05, settings.picture_width / settings.picture_height);
+}
+
 // ---------------------------------------------------------------------------
 // Controls
 // ---------------------------------------------------------------------------
-function makeControl(def) {
+function makeControl(def, commit, getValue) {
   const wrap = document.createElement('div');
   wrap.className = 'control';
 
@@ -188,14 +239,8 @@ function makeControl(def) {
   number.min = def.min;
   number.max = def.max;
   number.step = def.step;
-  number.dataset.setting = def.key;
-  number.dataset.kind = 'number';
+  number.value = getValue();
   numWrap.appendChild(number);
-  if (def.unit === '°') {
-    const suffix = document.createElement('span');
-    suffix.textContent = 'deg';
-    numWrap.appendChild(suffix);
-  }
 
   head.append(label, numWrap);
 
@@ -204,57 +249,174 @@ function makeControl(def) {
   range.min = def.min;
   range.max = def.max;
   range.step = def.step;
-  range.dataset.setting = def.key;
-  range.dataset.kind = 'range';
+  range.value = getValue();
 
   wrap.append(head, range);
 
   range.addEventListener('input', () => {
     const value = Number(range.value);
     number.value = value;
-    commitSetting(def.key, value, false);
+    commit(value, false);
   });
   number.addEventListener('change', () => {
     let value = Number(number.value);
     if (!Number.isFinite(value)) {
-      refreshControls();
+      number.value = getValue();
+      range.value = getValue();
       return;
     }
     value = clamp(value, def.min, def.max);
     number.value = value;
-    commitSetting(def.key, value, true);
+    range.value = value;
+    commit(value, true);
   });
   number.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') number.blur();
   });
 
+  wrap._sync = () => {
+    const value = getValue();
+    if (document.activeElement !== range) range.value = value;
+    if (document.activeElement !== number) number.value = value;
+  };
+
   return wrap;
 }
 
+function renderDefs(hostId, defs, scope) {
+  const host = document.getElementById(hostId);
+  if (!host) return [];
+  host.textContent = '';
+  return defs.map((def) => {
+    const control = makeControl(
+      def,
+      (value, refresh) => {
+        if (scope === 'layer') commitLayer(def.key, value, refresh);
+        else commitSetting(def.key, value, refresh);
+      },
+      () => {
+        if (scope === 'layer') {
+          const layer = selectedLayer();
+          return layer ? layer[def.key] : 0;
+        }
+        return settings[def.key];
+      }
+    );
+    host.appendChild(control);
+    return control;
+  });
+}
+
 function renderControls() {
-  for (const [group, defs] of Object.entries(CONTROL_GROUPS)) {
-    const host = $(`#group-${group}`);
-    if (!host) continue;
-    host.textContent = '';
-    defs.forEach((def) => host.appendChild(makeControl(def)));
+  renderDefs('group-tone', TONE_CONTROLS, 'setting');
+  renderDefs('group-quality', QUALITY_CONTROLS, 'setting');
+  renderBodyControls();
+  renderLayerControls();
+}
+
+function renderBodyControls() {
+  const body = settings.body || 'sphere';
+  renderDefs('group-body', BODY_CONTROLS[body] || BODY_CONTROLS.sphere, 'setting');
+  renderDefs('group-openings', OPENING_CONTROLS[body] || [], 'setting');
+  renderDefs('group-photo', PHOTO_CONTROLS, 'setting');
+  els.projectionBlock.hidden = isPanel();
+  els.openingsBlock.hidden = isPanel();
+}
+
+function refreshControls() {
+  document.querySelectorAll('.control').forEach((control) => control._sync?.());
+
+  document.querySelectorAll('button.toggle[data-toggle]').forEach((button) => {
+    button.setAttribute('aria-checked', String(Boolean(settings[button.dataset.toggle])));
+  });
+
+  refreshSegments();
+  updateSizeTag();
+}
+
+function updateSizeTag() {
+  if (!settings.body) return;
+  if (isPanel()) {
+    els.sizeTag.textContent = `${fmt(settings.panel_width)} × ${fmt(panelTotalHeight())} mm`;
+  } else {
+    els.sizeTag.textContent = `${fmt(settings.diameter)} mm`;
   }
 }
 
+// ---------------------------------------------------------------------------
+// Segmented controls
+// ---------------------------------------------------------------------------
+function makeSegment(hostId, options, getValue, onSelect) {
+  const host = document.getElementById(hostId);
+  if (!host) return;
+  host.textContent = '';
+  const buttons = options.map((option) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.value = option.value;
+    button.textContent = option.label;
+    button.addEventListener('click', () => onSelect(option.value));
+    host.appendChild(button);
+    return button;
+  });
+  const refresh = () => {
+    const value = String(getValue());
+    buttons.forEach((button) => button.classList.toggle('active', button.dataset.value === value));
+  };
+  segmentRefreshers.push(refresh);
+  refresh();
+}
+
+function refreshSegments() {
+  segmentRefreshers.forEach((refresh) => refresh());
+}
+
 function renderSegments() {
-  for (const [key, config] of Object.entries(SEGMENTS)) {
-    const host = document.getElementById(config.element);
-    host.textContent = '';
-    const buttons = config.options.map((option) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.dataset.value = option.value;
-      button.textContent = option.label;
-      button.addEventListener('click', () => commitSetting(key, option.value, true));
-      host.appendChild(button);
-      return button;
-    });
-    host._buttons = buttons;
-  }
+  segmentRefreshers = [];
+
+  makeSegment(
+    'seg-body',
+    [
+      { value: 'sphere', label: 'Sphere' },
+      { value: 'dome', label: 'Dome' },
+      { value: 'flat', label: 'Plaque' },
+      { value: 'curved', label: 'Curved' },
+    ],
+    () => settings.body,
+    (value) => selectBody(value)
+  );
+
+  makeSegment(
+    'seg-placement',
+    [
+      { value: 'front', label: 'Front only' },
+      { value: 'front_back', label: 'Front + back' },
+      { value: 'full', label: '360° wrap' },
+    ],
+    () => settings.placement,
+    (value) => commitSetting('placement', value, true)
+  );
+
+  makeSegment(
+    'seg-fit',
+    [
+      { value: 'contain', label: 'Contain' },
+      { value: 'cover', label: 'Cover' },
+      { value: 'stretch', label: 'Stretch' },
+    ],
+    () => selectedLayer()?.fit || 'contain',
+    (value) => commitLayer('fit', value, true)
+  );
+
+  makeSegment(
+    'seg-relief',
+    [
+      { value: 'outer', label: 'Relief outside' },
+      { value: 'inner', label: 'Relief inside' },
+    ],
+    () => settings.relief_side,
+    (value) => commitSetting('relief_side', value, true)
+  );
 }
 
 function renderToggles() {
@@ -269,6 +431,7 @@ function renderToggles() {
     button.type = 'button';
     button.className = 'toggle';
     button.setAttribute('role', 'switch');
+    button.setAttribute('aria-label', toggle.label);
     button.dataset.toggle = toggle.key;
     button.addEventListener('click', () => {
       commitSetting(toggle.key, !settings[toggle.key], true);
@@ -278,31 +441,9 @@ function renderToggles() {
   });
 }
 
-function refreshControls() {
-  document.querySelectorAll('input[data-setting]').forEach((input) => {
-    if (input === document.activeElement) return;
-    const key = input.dataset.setting;
-    const value = settings[key];
-    if (value === undefined || value === null) return;
-    input.value = typeof value === 'boolean' ? (value ? '1' : '0') : value;
-  });
-
-  for (const config of Object.values(SEGMENTS)) {
-    const host = document.getElementById(config.element);
-    if (!host?._buttons) continue;
-    const key = Object.keys(SEGMENTS).find((k) => SEGMENTS[k] === config);
-    host._buttons.forEach((button) => {
-      button.classList.toggle('active', String(settings[key]) === button.dataset.value);
-    });
-  }
-
-  document.querySelectorAll('button.toggle[data-toggle]').forEach((button) => {
-    button.setAttribute('aria-checked', String(Boolean(settings[button.dataset.toggle])));
-  });
-
-  els.sizeTag.textContent = `${fmt(settings.diameter)} mm`;
-}
-
+// ---------------------------------------------------------------------------
+// Settings changes
+// ---------------------------------------------------------------------------
 function applyConstraints(changedKey) {
   if (changedKey === 'min_thickness' && settings.min_thickness >= settings.max_thickness) {
     settings.max_thickness = round(settings.min_thickness + 0.1, 2);
@@ -321,17 +462,353 @@ function commitSetting(key, value, refresh = true) {
   settings[key] = value;
   applyConstraints(key);
   if (refresh) refreshControls();
-  else {
-    // Keep the paired number field in sync while dragging a slider.
-    const defs = Object.values(CONTROL_GROUPS).flat();
-    const def = defs.find((d) => d.key === key);
-    if (def) {
-      const number = document.querySelector(`input[data-setting="${key}"][data-kind="number"]`);
-      if (number && document.activeElement !== number) number.value = settings[key];
-    }
-    if (key === 'diameter') els.sizeTag.textContent = `${fmt(settings.diameter)} mm`;
+  else document.querySelectorAll('.control').forEach((control) => control._sync?.());
+  updateSizeTag();
+  if (['panel_width', 'panel_height', 'panel_margin', 'picture_width', 'picture_height'].includes(key)) {
+    layoutMapEditor();
   }
-  schedulePreview();
+  schedulePreview(refresh ? 60 : 140);
+}
+
+function selectBody(body) {
+  if (settings.body === body) return;
+  settings.body = body;
+  renderBodyControls();
+  refreshControls();
+  layoutMapEditor();
+  schedulePreview(40);
+}
+
+// ---------------------------------------------------------------------------
+// Layers
+// ---------------------------------------------------------------------------
+function renderLayerControls() {
+  const layer = selectedLayer();
+  const host = $('#group-layer');
+  host.textContent = '';
+  if (!layer) {
+    const note = document.createElement('p');
+    note.className = 'empty-note';
+    note.textContent = 'Add a photo to edit its position on the map.';
+    host.appendChild(note);
+    refreshSegments();
+    return;
+  }
+  LAYER_CONTROLS.forEach((def) => {
+    const control = makeControl(
+      def,
+      (value, refresh) => commitLayer(def.key, value, refresh),
+      () => layer[def.key]
+    );
+    host.appendChild(control);
+  });
+  refreshSegments();
+}
+
+function commitLayer(key, value, refresh = true) {
+  const layer = selectedLayer();
+  if (!layer) return;
+  layer[key] = value;
+  if (refresh) renderLayerList();
+  updateLayerBoxes();
+  if (key === 'fit' || refresh) renderLayerControls();
+  else document.querySelectorAll('.control').forEach((control) => control._sync?.());
+  schedulePreview(refresh ? 60 : 140);
+}
+
+function addLayer(meta, isFirst) {
+  layerUid += 1;
+  const layer = {
+    uid: `layer-${layerUid}`,
+    imageId: meta.id,
+    name: meta.name || `Photo ${layers.length + 1}`,
+    width: meta.width,
+    height: meta.height,
+    thumbnail: meta.thumbnail,
+    x: isFirst ? 0 : 0,
+    y: isFirst ? 0 : 0,
+    scale: isFirst ? 1 : 0.5,
+    rotation: 0,
+    fit: 'contain',
+    opacity: 1,
+  };
+  layers.push(layer);
+  selectedLayerId = layer.uid;
+  renderLayerList();
+  renderLayerControls();
+  updatePhotoTag();
+  updateLayerBoxes();
+  els.exportBtn.disabled = layers.length === 0;
+}
+
+function updatePhotoTag() {
+  if (!layers.length) {
+    els.photoTag.textContent = 'none';
+    els.photoTag.classList.remove('on');
+    els.dropEmpty.querySelector('strong').textContent = 'Add a photo';
+    return;
+  }
+  els.photoTag.textContent = `${layers.length} layer${layers.length === 1 ? '' : 's'}`;
+  els.photoTag.classList.add('on');
+  els.dropEmpty.querySelector('strong').textContent = 'Add another photo';
+}
+
+function renderLayerList() {
+  const host = els.layerList;
+  host.textContent = '';
+  if (!layers.length) {
+    const note = document.createElement('p');
+    note.className = 'empty-note';
+    note.textContent = 'Photos stack here. Drag them on the photo map to place them.';
+    host.appendChild(note);
+    return;
+  }
+
+  layers
+    .map((layer, index) => ({ layer, index }))
+    .reverse()
+    .forEach(({ layer, index }) => {
+      const row = document.createElement('div');
+      row.className = `layer-item${layer.uid === selectedLayerId ? ' selected' : ''}`;
+      row.dataset.uid = layer.uid;
+
+      const img = document.createElement('img');
+      img.src = layer.thumbnail;
+      img.alt = '';
+      img.draggable = false;
+
+      const meta = document.createElement('div');
+      meta.className = 'layer-meta';
+      const name = document.createElement('strong');
+      name.textContent = layer.name;
+      const detail = document.createElement('span');
+      detail.textContent = `${layer.width} × ${layer.height} · ${fmt(layer.scale)}× · ${fmt(layer.rotation)}°`;
+      meta.append(name, detail);
+
+      const buttons = document.createElement('div');
+      buttons.className = 'layer-btns';
+      const up = document.createElement('button');
+      up.type = 'button';
+      up.title = 'Move up in the stack';
+      up.textContent = '↑';
+      up.disabled = index === layers.length - 1;
+      const down = document.createElement('button');
+      down.type = 'button';
+      down.title = 'Move down in the stack';
+      down.textContent = '↓';
+      down.disabled = index === 0;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.title = 'Remove this photo';
+      remove.className = 'danger';
+      remove.textContent = '×';
+      buttons.append(up, down, remove);
+
+      up.addEventListener('click', (event) => {
+        event.stopPropagation();
+        moveLayer(index, index + 1);
+      });
+      down.addEventListener('click', (event) => {
+        event.stopPropagation();
+        moveLayer(index, index - 1);
+      });
+      remove.addEventListener('click', (event) => {
+        event.stopPropagation();
+        removeLayer(layer.uid);
+      });
+
+      row.addEventListener('click', () => {
+        selectedLayerId = layer.uid;
+        renderLayerList();
+        renderLayerControls();
+        updateLayerBoxes();
+      });
+
+      row.append(img, meta, buttons);
+      host.appendChild(row);
+    });
+}
+
+function moveLayer(from, to) {
+  if (to < 0 || to >= layers.length) return;
+  const [layer] = layers.splice(from, 1);
+  layers.splice(to, 0, layer);
+  renderLayerList();
+  updateLayerBoxes();
+  schedulePreview(40);
+}
+
+function removeLayer(uid) {
+  const index = layers.findIndex((layer) => layer.uid === uid);
+  if (index < 0) return;
+  layers.splice(index, 1);
+  if (selectedLayerId === uid) {
+    selectedLayerId = layers[Math.min(index, layers.length - 1)]?.uid || null;
+  }
+  renderLayerList();
+  renderLayerControls();
+  updatePhotoTag();
+  updateLayerBoxes();
+  els.exportBtn.disabled = layers.length === 0;
+  schedulePreview(20);
+  if (!layers.length) {
+    $('#group-layer').textContent = '';
+    previewData = null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Photo map editor
+// ---------------------------------------------------------------------------
+function layerStyle(layer, aspect) {
+  const W = aspect;
+  const H = 1;
+  let sx;
+  let sy;
+  const imgW = Math.max(1, layer.width);
+  const imgH = Math.max(1, layer.height);
+  if (layer.fit === 'stretch') {
+    sx = (W / imgW) * layer.scale;
+    sy = (H / imgH) * layer.scale;
+  } else {
+    const base =
+      layer.fit === 'cover'
+        ? Math.max(W / imgW, H / imgH)
+        : Math.min(W / imgW, H / imgH);
+    sx = sy = base * layer.scale;
+  }
+  const pw = imgW * sx;
+  const ph = imgH * sy;
+  const left = 0.5 + layer.x / 2;
+  const top = 0.5 - layer.y / 2;
+  return {
+    left: `${left * 100}%`,
+    top: `${top * 100}%`,
+    width: `${(pw / W) * 100}%`,
+    height: `${(ph / H) * 100}%`,
+    transform: `translate(-50%, -50%) rotate(${-layer.rotation}deg)`,
+  };
+}
+
+function updateLayerBoxes() {
+  if (!els.mapOverlay) return;
+  els.mapOverlay.textContent = '';
+  const aspect = currentMapAspect();
+  layers.forEach((layer, index) => {
+    const box = document.createElement('div');
+    box.className = `layer-box${layer.uid === selectedLayerId ? ' selected' : ''}`;
+    box.dataset.uid = layer.uid;
+    Object.assign(box.style, layerStyle(layer, aspect));
+    const badge = document.createElement('span');
+    badge.textContent = String(index + 1);
+    box.appendChild(badge);
+    els.mapOverlay.appendChild(box);
+  });
+}
+
+function layoutMapEditor() {
+  if (!els.mapCanvas || !els.stage) return;
+  const pad = 28;
+  const availW = Math.max(80, els.stage.clientWidth - pad * 2);
+  const availH = Math.max(80, els.stage.clientHeight - pad * 2);
+  const aspect = currentMapAspect();
+  let width = Math.min(availW, availH * aspect);
+  let height = width / aspect;
+  if (height > availH) {
+    height = availH;
+    width = height * aspect;
+  }
+  els.mapCanvas.style.width = `${Math.max(60, width)}px`;
+  els.mapCanvas.style.height = `${Math.max(60, height)}px`;
+  updateLayerBoxes();
+}
+
+let mapDrag = null;
+
+function wireMapEditor() {
+  els.mapOverlay.addEventListener('pointerdown', (event) => {
+    const box = event.target.closest('[data-uid]');
+    if (box) {
+      selectedLayerId = box.dataset.uid;
+      renderLayerList();
+      renderLayerControls();
+      updateLayerBoxes();
+    }
+    if (!selectedLayer()) return;
+    mapDrag = {
+      x: event.clientX,
+      y: event.clientY,
+      rect: els.mapCanvas.getBoundingClientRect(),
+    };
+    els.mapOverlay.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+
+  els.mapOverlay.addEventListener('pointermove', (event) => {
+    if (!mapDrag) return;
+    const layer = selectedLayer();
+    if (!layer) return;
+    const dx = (event.clientX - mapDrag.x) / mapDrag.rect.width;
+    const dy = (event.clientY - mapDrag.y) / mapDrag.rect.height;
+    layer.x = clamp(layer.x + dx * 2, -2, 2);
+    layer.y = clamp(layer.y - dy * 2, -2, 2);
+    mapDrag.x = event.clientX;
+    mapDrag.y = event.clientY;
+    updateLayerBoxes();
+    document.querySelectorAll('.control').forEach((control) => control._sync?.());
+    schedulePreview(180);
+  });
+
+  const endDrag = (event) => {
+    if (!mapDrag) return;
+    mapDrag = null;
+    try {
+      els.mapOverlay.releasePointerCapture(event.pointerId);
+    } catch {
+      /* pointer already released */
+    }
+    renderLayerList();
+    schedulePreview(20);
+  };
+  els.mapOverlay.addEventListener('pointerup', endDrag);
+  els.mapOverlay.addEventListener('pointercancel', endDrag);
+
+  els.mapCanvas.addEventListener(
+    'wheel',
+    (event) => {
+      const layer = selectedLayer();
+      if (!layer) return;
+      event.preventDefault();
+      if (event.shiftKey) {
+        layer.rotation = clamp(layer.rotation + Math.sign(event.deltaY) * 4, -180, 180);
+      } else {
+        layer.scale = clamp(layer.scale * Math.exp(-event.deltaY * 0.0012), 0.05, 6);
+      }
+      updateLayerBoxes();
+      document.querySelectorAll('.control').forEach((control) => control._sync?.());
+      schedulePreview(120);
+    },
+    { passive: false }
+  );
+
+  els.mapOverlay.addEventListener('dblclick', () => {
+    resetSelectedLayer();
+  });
+}
+
+function resetSelectedLayer() {
+  const layer = selectedLayer();
+  if (!layer) return;
+  layer.x = 0;
+  layer.y = 0;
+  layer.scale = 1;
+  layer.rotation = 0;
+  layer.fit = 'contain';
+  layer.opacity = 1;
+  renderLayerList();
+  renderLayerControls();
+  updateLayerBoxes();
+  schedulePreview(20);
 }
 
 // ---------------------------------------------------------------------------
@@ -346,6 +823,18 @@ function schedulePreview(delay = 320) {
   previewTimer = setTimeout(requestPreview, delay);
 }
 
+function layerPayload() {
+  return layers.map((layer) => ({
+    image_id: layer.imageId,
+    x: layer.x,
+    y: layer.y,
+    scale: layer.scale,
+    rotation: layer.rotation,
+    fit: layer.fit,
+    opacity: layer.opacity,
+  }));
+}
+
 async function requestPreview() {
   const seq = ++previewSeq;
   previewController?.abort();
@@ -353,10 +842,11 @@ async function requestPreview() {
   setBusy(true);
 
   try {
+    const body = { layers: layerPayload(), settings };
     const response = await fetch('/api/preview', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ image_id: imageId, settings }),
+      body: JSON.stringify(body),
       signal: previewController.signal,
     });
     if (!response.ok) {
@@ -373,10 +863,11 @@ async function requestPreview() {
 
     if (data.map) {
       els.mapImage.src = data.map;
-      els.mapImage.hidden = activeTab !== 'map';
+      els.mapWrap.hidden = activeTab !== 'map';
+      layoutMapEditor();
     } else {
       els.mapImage.removeAttribute('src');
-      els.mapImage.hidden = true;
+      els.mapWrap.hidden = true;
     }
     if (data.backlit) {
       els.backlitImage.src = data.backlit;
@@ -390,6 +881,7 @@ async function requestPreview() {
     renderWarnings(data.warnings || []);
   } catch (error) {
     if (error.name !== 'AbortError') {
+      console.error('preview failed', error);
       setBusy(false);
       toast(error.message || 'Preview failed', 'error');
     }
@@ -400,13 +892,19 @@ async function requestPreview() {
 
 function renderStats(stats) {
   if (!stats) return;
-  const chips = [
-    `${fmt(stats.outer_diameter)} mm`,
-    `${fmt(stats.overall_height)} mm tall`,
-    `${fmt(stats.wall_min)}–${fmt(stats.wall_max)} mm wall`,
-    `${Math.round(stats.triangles / 1000)}k triangles`,
-    `${stats.stl_mb} MB STL`,
-  ];
+  const bodyLabel = BODY_LABELS[stats.body] || 'Ornament';
+  const chips = [bodyLabel];
+  if (stats.depth !== null && stats.depth !== undefined) {
+    chips.push(`${fmt(stats.outer_diameter)} × ${fmt(stats.overall_height)} mm`);
+    chips.push(`${fmt(stats.depth)} mm deep`);
+  } else {
+    chips.push(`${fmt(stats.outer_diameter)} mm`);
+    chips.push(`${fmt(stats.overall_height)} mm tall`);
+  }
+  chips.push(`${fmt(stats.wall_min)}–${fmt(stats.wall_max)} mm wall`);
+  chips.push(`${Math.round(stats.triangles / 1000)}k triangles`);
+  chips.push(`${stats.stl_mb} MB STL`);
+
   els.stats.textContent = '';
   chips.forEach((text) => {
     const chip = document.createElement('span');
@@ -415,14 +913,26 @@ function renderStats(stats) {
     els.stats.appendChild(chip);
   });
 
-  const rows = [
-    ['Outer Ø', `${fmt(stats.outer_diameter)} mm`],
-    ['Inner Ø', `${fmt(stats.inner_diameter)} mm`],
-    ['Height', `${fmt(stats.overall_height)} mm`],
-    ['Openings', `${fmt(stats.top_opening)} / ${fmt(stats.bottom_opening)} mm`],
-    ['Mesh', `${stats.segments[0]} × ${stats.segments[1]}`],
-    ['Point spacing', `${fmt(stats.texel)} mm`],
-  ];
+  let rows;
+  if (stats.depth !== null && stats.depth !== undefined) {
+    rows = [
+      ['Width', `${fmt(stats.outer_diameter)} mm`],
+      ['Height', `${fmt(stats.overall_height)} mm`],
+      ['Foot depth', `${fmt(stats.depth)} mm`],
+      ['Wall range', `${fmt(stats.wall_min)}–${fmt(stats.wall_max)} mm`],
+      ['Mesh', `${stats.segments[0]} × ${stats.segments[1]}`],
+      ['Point spacing', `${fmt(stats.texel)} mm`],
+    ];
+  } else {
+    rows = [
+      ['Outer Ø', `${fmt(stats.outer_diameter)} mm`],
+      ['Inner Ø', `${fmt(stats.inner_diameter)} mm`],
+      ['Height', `${fmt(stats.overall_height)} mm`],
+      ['Openings', `${fmt(stats.top_opening)} / ${fmt(stats.bottom_opening)} mm`],
+      ['Mesh', `${stats.segments[0]} × ${stats.segments[1]}`],
+      ['Point spacing', `${fmt(stats.texel)} mm`],
+    ];
+  }
   els.statsGrid.textContent = '';
   rows.forEach(([label, value]) => {
     const row = document.createElement('div');
@@ -434,14 +944,19 @@ function renderStats(stats) {
     els.statsGrid.appendChild(row);
   });
 
-  const placementText = {
-    front: 'Front-only projection',
-    front_back: 'Front + back projection',
-    full: '360° equirectangular projection',
-  }[settings.placement] || '';
+  let description;
+  if (isPanel()) {
+    description = `${bodyLabel}: photo mapped across the front face.`;
+  } else {
+    description = {
+      front: 'Front-only projection',
+      front_back: 'Front + back projection',
+      full: '360° equirectangular projection',
+    }[settings.placement] || '';
+  }
   els.viewerFoot.textContent = '';
   const left = document.createElement('span');
-  left.textContent = placementText;
+  left.textContent = description;
   const right = document.createElement('span');
   right.textContent = `${stats.triangles.toLocaleString()} triangles · ${stats.stl_mb} MB`;
   els.viewerFoot.append(left, right);
@@ -472,56 +987,56 @@ function setTab(tab) {
     button.setAttribute('aria-selected', String(active));
   });
   els.viewerHost.hidden = tab !== '3d';
-  els.mapImage.hidden = tab !== 'map' || !els.mapImage.getAttribute('src');
-  els.backlitImage.hidden = tab !== 'backlit' || !els.backlitImage.getAttribute('src');
+  els.mapWrap.hidden = tab !== 'map' || !previewData?.map;
+  els.backlitImage.hidden = tab !== 'backlit' || !previewData?.backlit;
   els.stageHint.textContent =
     tab === '3d'
       ? 'Drag to orbit · scroll to zoom'
       : tab === 'map'
-        ? 'Unwrapped photo map · transparent areas become the base wall'
+        ? 'Drag to move · wheel to scale · Shift+wheel to rotate · double-click to reset'
         : 'Approximate light transmission through the printed wall';
   updateEmptyStage();
   if (tab === '3d') viewer.resize();
+  if (tab === 'map') layoutMapEditor();
 }
 
 function updateEmptyStage() {
   const wantsImage = activeTab !== '3d';
-  const hasImage = activeTab === 'map' ? Boolean(previewData?.map) : Boolean(previewData?.backlit);
+  const hasImage =
+    activeTab === 'map' ? Boolean(previewData?.map) : Boolean(previewData?.backlit);
   els.emptyStage.hidden = !(wantsImage && !hasImage);
   if (!els.emptyStage.hidden) {
     els.emptyStage.querySelector('p').textContent =
-      activeTab === 'map' ? 'Upload a photo to see the projected map.' : 'Upload a photo to simulate the backlight.';
+      activeTab === 'map'
+        ? 'Add a photo to see the composite map.'
+        : 'Add a photo to simulate the backlight.';
   }
 }
 
 // ---------------------------------------------------------------------------
 // Image upload
 // ---------------------------------------------------------------------------
-async function uploadFile(file) {
-  if (!file) return;
-  if (!file.type.startsWith('image/')) {
+async function uploadFiles(fileList) {
+  const files = Array.from(fileList || []).filter((file) => file.type.startsWith('image/'));
+  if (!files.length) {
     toast('Please choose an image file.', 'error');
     return;
   }
   setBusy(true);
   try {
-    const form = new FormData();
-    form.append('file', file);
-    const response = await fetch('/api/images', { method: 'POST', body: form });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.detail || 'Upload failed');
-
-    imageId = data.id;
-    imageMeta = data;
-    els.thumb.src = data.thumbnail;
-    els.thumb.hidden = false;
-    els.dropEmpty.hidden = true;
-    els.photoTag.textContent = data.name.length > 22 ? `${data.name.slice(0, 21)}…` : data.name;
-    els.photoTag.classList.add('on');
-    els.exportBtn.disabled = false;
-    toast(`Loaded ${data.name} (${data.width} × ${data.height})`, 'ok');
-    requestPreview();
+    for (const file of files) {
+      const wasEmpty = layers.length === 0;
+      const form = new FormData();
+      form.append('file', file);
+      const response = await fetch('/api/images', { method: 'POST', body: form });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || `Upload failed for ${file.name}`);
+      addLayer(data, wasEmpty);
+      toast(`Added ${data.name} (${data.width} × ${data.height})`, 'ok');
+    }
+    schedulePreview(20);
   } catch (error) {
+    console.error('upload failed', error);
     toast(error.message || 'Upload failed', 'error');
   } finally {
     setBusy(false);
@@ -539,7 +1054,7 @@ function wireDropzone() {
     }
   });
   els.fileInput.addEventListener('change', () => {
-    uploadFile(els.fileInput.files?.[0]);
+    uploadFiles(els.fileInput.files);
     els.fileInput.value = '';
   });
   ['dragenter', 'dragover'].forEach((type) => {
@@ -555,7 +1070,7 @@ function wireDropzone() {
     });
   });
   zone.addEventListener('drop', (event) => {
-    uploadFile(event.dataTransfer?.files?.[0]);
+    uploadFiles(event.dataTransfer?.files);
   });
 }
 
@@ -589,7 +1104,9 @@ function applyPreset() {
   if (!preset) return;
   Object.assign(settings, preset.settings);
   applyConstraints('');
+  renderBodyControls();
   refreshControls();
+  layoutMapEditor();
   schedulePreview(60);
   toast(`Applied “${preset.label}”`, 'ok');
 }
@@ -597,7 +1114,7 @@ function applyPreset() {
 async function saveSettings() {
   const payload = {
     app: 'LithoOrb',
-    version: 1,
+    version: 2,
     saved: new Date().toISOString(),
     settings,
   };
@@ -620,7 +1137,9 @@ async function loadSettingsFile(file) {
     if (!Object.keys(patch).length) throw new Error('No LithoOrb settings found in that file');
     Object.assign(settings, patch);
     applyConstraints('');
+    renderBodyControls();
     refreshControls();
+    layoutMapEditor();
     schedulePreview(60);
     toast('Settings loaded', 'ok');
   } catch (error) {
@@ -629,7 +1148,7 @@ async function loadSettingsFile(file) {
 }
 
 async function exportZip() {
-  if (!imageId) return;
+  if (!layers.length) return;
   const label = els.exportBtn.querySelector('.btn-label');
   els.exportBtn.disabled = true;
   label.textContent = 'Building…';
@@ -638,7 +1157,7 @@ async function exportZip() {
     const response = await fetch('/api/export', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ image_id: imageId, settings }),
+      body: JSON.stringify({ layers: layerPayload(), settings }),
     });
     if (!response.ok) {
       const detail = await response.json().catch(() => ({}));
@@ -697,11 +1216,14 @@ function wireEvents() {
   });
 
   els.resetViewBtn.addEventListener('click', () => viewer.resetView());
+  els.resetLayerBtn.addEventListener('click', resetSelectedLayer);
   els.presetSelect.addEventListener('change', updatePresetDescription);
   els.applyPreset.addEventListener('click', applyPreset);
   els.resetBtn.addEventListener('click', () => {
     settings = structuredClone(defaults);
+    renderBodyControls();
     refreshControls();
+    layoutMapEditor();
     schedulePreview(60);
     toast('Reset to defaults', 'ok');
   });
@@ -715,14 +1237,19 @@ function wireEvents() {
   $('#btn-calibration').addEventListener('click', downloadCalibration);
   els.exportBtn.addEventListener('click', exportZip);
 
+  const resizeObserver = new ResizeObserver(() => {
+    if (activeTab === 'map') layoutMapEditor();
+  });
+  resizeObserver.observe(els.stage);
+
   wireDropzone();
+  wireMapEditor();
 }
 
 // ---------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------
 async function boot() {
-  renderControls();
   renderSegments();
   renderToggles();
   wireEvents();
@@ -738,7 +1265,10 @@ async function boot() {
   }
 
   settings = structuredClone(defaults);
+  renderControls();
   refreshControls();
+  renderLayerList();
+  updatePhotoTag();
   viewer.setSettings(settings);
   setTab('3d');
   requestPreview();

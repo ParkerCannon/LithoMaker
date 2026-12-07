@@ -10,6 +10,25 @@ from pydantic import BaseModel, Field, model_validator
 Placement = Literal["front", "front_back", "full"]
 ReliefSide = Literal["outer", "inner"]
 FitMode = Literal["contain", "cover", "stretch"]
+Body = Literal["sphere", "dome", "flat", "curved"]
+
+
+class LayerSpec(BaseModel):
+    """One photo placed on the shared photo map.
+
+    Offsets are fractions of the map half-width / half-height, so they are
+    independent of the chosen body and resolution.
+    """
+
+    model_config = {"extra": "ignore"}
+
+    image_id: str
+    x: float = Field(0.0, ge=-2.0, le=2.0, description="Horizontal offset")
+    y: float = Field(0.0, ge=-2.0, le=2.0, description="Vertical offset")
+    scale: float = Field(1.0, ge=0.05, le=6.0)
+    rotation: float = Field(0.0, ge=-180.0, le=180.0)
+    fit: FitMode = "contain"
+    opacity: float = Field(1.0, ge=0.0, le=1.0)
 
 
 class Settings(BaseModel):
@@ -20,14 +39,28 @@ class Settings(BaseModel):
 
     model_config = {"extra": "ignore"}
 
-    # --- Ornament body -------------------------------------------------
-    diameter: float = Field(60.0, ge=25.0, le=200.0, description="Outer sphere diameter")
+    # --- Body selection ------------------------------------------------
+    body: Body = "sphere"
+
+    # --- Wall / relief ---------------------------------------------------
+    diameter: float = Field(60.0, ge=25.0, le=200.0, description="Sphere or dome base diameter")
     min_thickness: float = Field(0.8, ge=0.4, le=3.0, description="Wall thickness at white")
     max_thickness: float = Field(2.8, ge=0.8, le=8.0, description="Wall thickness at black")
     base_thickness: float = Field(2.2, ge=0.4, le=8.0, description="Wall thickness outside the photo")
     relief_side: ReliefSide = "outer"
 
-    # --- Openings / mounting ------------------------------------------
+    # --- Dome profile ------------------------------------------------------
+    dome_height: float = Field(52.0, ge=15.0, le=180.0, description="Height of the dome above its base")
+
+    # --- Flat / curved plaque profile -------------------------------------
+    panel_width: float = Field(80.0, ge=20.0, le=240.0, description="Plaque width")
+    panel_height: float = Field(100.0, ge=20.0, le=240.0, description="Plaque face height above the foot")
+    panel_margin: float = Field(6.0, ge=0.0, le=30.0, description="Solid border around the photo")
+    base_height: float = Field(14.0, ge=0.0, le=70.0, description="Height of the flared foot")
+    foot_depth: float = Field(28.0, ge=0.0, le=120.0, description="Front-to-back depth of the foot")
+    curve_depth: float = Field(16.0, ge=0.0, le=160.0, description="Sagitta of the curved plaque (0 = flat)")
+
+    # --- Openings / mounting (sphere and dome) ---------------------------
     top_hole: float = Field(8.0, ge=2.0, le=60.0, description="Top hole diameter")
     bottom_hole: float = Field(16.0, ge=2.0, le=60.0, description="Bottom hole diameter")
     collar_wall: float = Field(1.6, ge=0.8, le=8.0, description="Collar wall thickness")
@@ -43,7 +76,7 @@ class Settings(BaseModel):
     edge_softness: float = Field(4.0, ge=0.0, le=45.0, description="Feather the photo edge")
     hole_margin: float = Field(6.0, ge=2.0, le=45.0, description="Solid band around openings")
 
-    # --- Image fitting -------------------------------------------------
+    # --- Image fitting (single-image / legacy path) --------------------
     fit: FitMode = "contain"
     zoom: float = Field(1.0, ge=0.2, le=5.0)
     pan_x: float = Field(0.0, ge=-1.0, le=1.0)
@@ -73,11 +106,32 @@ class Settings(BaseModel):
         if inner_radius <= 1.0:
             raise ValueError("wall is too thick for this diameter")
 
-        for name, hole in (("top", self.top_hole), ("bottom", self.bottom_hole)):
-            if hole / 2.0 + self.collar_wall >= min(outer_radius, inner_radius):
-                raise ValueError(f"{name} opening is too large for this sphere")
-            if hole / 2.0 >= inner_radius:
-                raise ValueError(f"{name} opening is too large for this sphere")
+        if self.body == "sphere":
+            for name, hole in (("top", self.top_hole), ("bottom", self.bottom_hole)):
+                if hole / 2.0 + self.collar_wall >= min(outer_radius, inner_radius):
+                    raise ValueError(f"{name} opening is too large for this sphere")
+                if hole / 2.0 >= inner_radius:
+                    raise ValueError(f"{name} opening is too large for this sphere")
+        elif self.body == "dome":
+            if self.dome_height <= max(4.0, self.base_thickness + 2.0):
+                raise ValueError("dome height is too small for the base wall")
+            top_out = self.top_hole / 2.0 + self.collar_wall
+            if top_out >= outer_radius * 0.96:
+                raise ValueError("top opening is too large for this dome")
+            if self.top_hole / 2.0 + self.max_thickness >= outer_radius * 0.96:
+                raise ValueError("top opening is too large for this dome")
+            bottom_out = self.bottom_hole / 2.0 + self.collar_wall
+            if bottom_out >= inner_radius - 0.5:
+                raise ValueError("bottom opening plus collar is too large for this dome")
+        else:
+            inner_w = self.panel_width - 2.0 * self.panel_margin
+            inner_h = self.panel_height - 2.0 * self.panel_margin
+            if inner_w < 12.0 or inner_h < 12.0:
+                raise ValueError("panel is too small for the photo margin")
+            if self.foot_depth < self.max_thickness * 1.25:
+                raise ValueError("foot depth is too shallow for a stable plaque")
+            if self.curve_depth > self.panel_width * 1.5:
+                raise ValueError("curve depth is too large for this panel width")
         return self
 
     # -- Derived geometry helpers --------------------------------------
@@ -89,8 +143,32 @@ class Settings(BaseModel):
     def inner_radius(self) -> float:
         return self.outer_radius - self.max_thickness
 
+    @property
+    def is_panel(self) -> bool:
+        return self.body in ("flat", "curved")
+
+    @property
+    def panel_total_height(self) -> float:
+        """Height from the print bed to the top edge of the plaque."""
+        return self.base_height + self.panel_height
+
+    @property
+    def panel_inner_width(self) -> float:
+        return max(1.0, self.panel_width - 2.0 * self.panel_margin)
+
+    @property
+    def panel_inner_height(self) -> float:
+        return max(1.0, self.panel_height - 2.0 * self.panel_margin)
+
+    @property
+    def map_aspect(self) -> float:
+        """Aspect ratio of the photo canvas (width / height)."""
+        if self.is_panel:
+            return self.panel_inner_width / self.panel_inner_height
+        return self.picture_width / self.picture_height
+
     def ring_counts(self) -> tuple[int, int]:
-        """Return (phi_segments, theta_segments) for the generated mesh."""
+        """Return (phi_segments, theta_segments) for the spherical mesh."""
         circumference = math.pi * self.diameter
         n_phi = int(round(circumference / self.texel))
         n_phi = max(96, min(1440, n_phi))
@@ -99,12 +177,31 @@ class Settings(BaseModel):
         n_theta = max(48, min(720, n_theta))
         return n_phi, n_theta
 
+    def dome_counts(self) -> tuple[int, int]:
+        """Return (phi_segments, theta_segments) for the dome body."""
+        circumference = math.pi * self.diameter
+        n_phi = int(round(circumference / self.texel))
+        n_phi = max(96, min(1440, n_phi))
+        n_phi += n_phi % 2
+        n_theta = int(round(self.dome_height / self.texel))
+        n_theta = max(32, min(720, n_theta))
+        return n_phi, n_theta
+
+    def panel_counts(self) -> tuple[int, int]:
+        """Return (column_segments, row_segments) for a plaque body."""
+        n_u = int(round(self.panel_width / self.texel))
+        n_u = max(24, min(720, n_u))
+        n_z = int(round(self.panel_total_height / self.texel))
+        n_z = max(24, min(900, n_z))
+        return n_u, n_z
+
 
 PRESETS: dict[str, dict] = {
     "ornament_ribbon": {
         "label": "Ribbon on top + LED below",
         "description": "Small ribbon loop on top, wide opening underneath for an LED puck or fairy light.",
         "settings": {
+            "body": "sphere",
             "top_hole": 8.0,
             "bottom_hole": 16.0,
             "top_collar": 3.0,
@@ -116,6 +213,7 @@ PRESETS: dict[str, dict] = {
         "label": "LED through the top",
         "description": "Large top opening for an LED module; small vent opening at the bottom.",
         "settings": {
+            "body": "sphere",
             "top_hole": 20.0,
             "bottom_hole": 5.0,
             "top_collar": 4.0,
@@ -127,6 +225,7 @@ PRESETS: dict[str, dict] = {
         "label": "Small 45 mm ornament",
         "description": "Petite bauble with a ribbon hole and a 10 mm bottom light opening.",
         "settings": {
+            "body": "sphere",
             "diameter": 45.0,
             "top_hole": 6.0,
             "bottom_hole": 10.0,
@@ -141,6 +240,7 @@ PRESETS: dict[str, dict] = {
         "label": "Large 100 mm ornament",
         "description": "Statement bauble for a lamp base or a large LED puck.",
         "settings": {
+            "body": "sphere",
             "diameter": 100.0,
             "top_hole": 10.0,
             "bottom_hole": 24.0,
@@ -153,6 +253,56 @@ PRESETS: dict[str, dict] = {
             "picture_width": 115.0,
             "picture_height": 115.0,
             "texel": 0.6,
+        },
+    },
+    "dome_ornament": {
+        "label": "Dome ornament",
+        "description": "Bell-shaped dome that sits on a shelf; light enters through the bottom opening.",
+        "settings": {
+            "body": "dome",
+            "diameter": 72.0,
+            "dome_height": 54.0,
+            "min_thickness": 0.8,
+            "max_thickness": 2.8,
+            "base_thickness": 2.4,
+            "top_hole": 8.0,
+            "bottom_hole": 14.0,
+            "top_collar": 3.0,
+            "bottom_collar": 2.0,
+            "collar_wall": 1.8,
+            "picture_width": 150.0,
+            "picture_height": 105.0,
+        },
+    },
+    "plaque_flat": {
+        "label": "Flat standing plaque",
+        "description": "Upright rectangular plaque with a wide foot. Photo on the front face.",
+        "settings": {
+            "body": "flat",
+            "panel_width": 86.0,
+            "panel_height": 104.0,
+            "panel_margin": 6.0,
+            "base_height": 16.0,
+            "foot_depth": 30.0,
+            "min_thickness": 0.8,
+            "max_thickness": 2.8,
+            "base_thickness": 2.2,
+        },
+    },
+    "plaque_curved": {
+        "label": "Curved standing plaque",
+        "description": "Upright plaque curved around a vertical arc, with a wide foot.",
+        "settings": {
+            "body": "curved",
+            "panel_width": 92.0,
+            "panel_height": 100.0,
+            "panel_margin": 6.0,
+            "base_height": 16.0,
+            "foot_depth": 34.0,
+            "curve_depth": 20.0,
+            "min_thickness": 0.8,
+            "max_thickness": 2.8,
+            "base_thickness": 2.2,
         },
     },
 }

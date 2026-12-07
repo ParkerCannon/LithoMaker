@@ -81,3 +81,47 @@ def test_hole_bands_match_openings():
     assert s.outer_radius * math.sin(top) == pytest.approx(
         s.top_hole / 2.0 + s.collar_wall
     )
+
+
+def test_panel_derived_dimensions():
+    s = Settings(
+        body="flat",
+        panel_width=80.0,
+        panel_height=100.0,
+        panel_margin=6.0,
+        base_height=14.0,
+    )
+    assert s.is_panel
+    assert s.panel_total_height == pytest.approx(114.0)
+    assert s.panel_inner_width == pytest.approx(68.0)
+    assert s.panel_inner_height == pytest.approx(88.0)
+    assert s.map_aspect == pytest.approx(68.0 / 88.0)
+
+
+def test_rejects_panel_that_is_too_small_for_the_margin():
+    with pytest.raises(ValidationError):
+        Settings(
+            body="flat",
+            panel_width=30.0,
+            panel_height=30.0,
+            panel_margin=12.0,
+            foot_depth=10.0,
+        )
+
+
+def test_rejects_panel_with_a_shallow_foot():
+    with pytest.raises(ValidationError):
+        Settings(body="flat", foot_depth=1.0)
+
+
+def test_rejects_excessive_panel_curve():
+    with pytest.raises(ValidationError):
+        Settings(body="curved", panel_width=40.0, curve_depth=100.0)
+
+
+def test_panel_counts_scale_with_resolution():
+    coarse = Settings(body="flat", texel=2.0).panel_counts()
+    fine = Settings(body="flat", texel=0.25).panel_counts()
+    assert fine[0] >= coarse[0]
+    assert fine[1] >= coarse[1]
+    assert coarse[0] >= 24 and coarse[1] >= 24
