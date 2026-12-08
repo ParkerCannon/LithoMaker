@@ -120,6 +120,241 @@ def _annulus_faces(
     return np.concatenate([f1, f2], axis=0)
 
 
+def _revolution_stand_radii(
+    settings: Settings, integrated: bool
+) -> tuple[float, float, float, float]:
+    """Return (hole, socket, top, bottom) radii for a round stand.
+
+    ``socket`` is the locating recess that catches the ornament collar.  An
+    integrated stand has no recess, so ``socket`` equals ``top``.
+    """
+    hole = settings.bottom_hole / 2.0
+    collar = hole + settings.collar_wall
+    if integrated:
+        contact = settings.outer_radius if settings.body == "dome" else collar
+        lip = max(settings.stand_margin, 2.0)
+        top = contact + lip
+        bottom = top + settings.stand_margin * 0.35
+        return hole, top, top, bottom
+
+    socket = collar + settings.stand_clearance
+    contact = settings.outer_radius if settings.body == "dome" else socket
+    top = max(contact + settings.stand_margin, socket + 1.2)
+    bottom = top + settings.stand_margin * 0.35
+    return hole, socket, top, bottom
+
+
+def _revolution_stand_rings(
+    settings: Settings, z_top: float, n_phi: int, integrated: bool = False
+) -> list[np.ndarray]:
+    """Rings for a round stand, built downward from its top face."""
+    hole, socket, top, bottom = _revolution_stand_radii(settings, integrated)
+    if integrated:
+        return [
+            _ring(top, z_top, n_phi),
+            _ring(bottom, z_top - settings.stand_height, n_phi),
+            _ring(hole, z_top - settings.stand_height, n_phi),
+        ]
+
+    seat = settings.stand_seat_depth
+    rings = [_ring(top, z_top, n_phi)]
+    if seat > 0.0:
+        rings.append(_ring(socket, z_top, n_phi))
+        rings.append(_ring(socket, z_top - seat, n_phi))
+        rings.append(_ring(hole, z_top - seat, n_phi))
+    else:
+        rings.append(_ring(hole, z_top, n_phi))
+    rings.append(_ring(hole, z_top - settings.stand_height, n_phi))
+    rings.append(_ring(bottom, z_top - settings.stand_height, n_phi))
+    return rings
+
+
+def _integrated_revolution_stand(
+    settings: Settings, n_phi: int, z_low: float, outer_max: float
+) -> list[np.ndarray]:
+    """Extra rings that fuse a skirt below a round body.
+
+    The skirt shares the body's bottom bore, so no separate bottom cap is
+    needed: its inner wall continues straight up into the ornament.
+    """
+    top = outer_max + max(settings.stand_margin, 2.0)
+    bottom = top + settings.stand_margin * 0.35
+    z_base = z_low - settings.stand_height
+    hole = settings.bottom_hole / 2.0
+    return [
+        _ring(top, z_low, n_phi),
+        _ring(bottom, z_base, n_phi),
+        _ring(hole, z_base, n_phi),
+    ]
+
+
+def _integrated_revolution_faces(
+    outer_idx: np.ndarray,
+    inner_idx: np.ndarray,
+    top_idx: np.ndarray,
+    base_idx: np.ndarray,
+    hole_idx: np.ndarray,
+    n_phi: int,
+) -> list[np.ndarray]:
+    """Faces that join a round body's bottom rim to its fused skirt."""
+    return [
+        _annulus_faces(top_idx, outer_idx, n_phi, top=True),
+        _tube_faces(top_idx, base_idx, n_phi, False),
+        _annulus_faces(base_idx, hole_idx, n_phi, top=False),
+        _tube_faces(hole_idx, inner_idx, n_phi, False),
+    ]
+
+
+def _build_revolution_stand(settings: Settings) -> Mesh:
+    """Standalone round pedestal with a locating recess and light hole."""
+    n_phi = (
+        settings.dome_counts()[0]
+        if settings.body == "dome"
+        else settings.ring_counts()[0]
+    )
+    top_z = settings.stand_height
+    rings = _revolution_stand_rings(settings, top_z, n_phi)
+    positions = np.concatenate(rings, axis=0)
+
+    index_rings = []
+    offset = 0
+    for ring in rings:
+        index_rings.append(np.arange(offset, offset + ring.shape[0], dtype=np.int32))
+        offset += ring.shape[0]
+
+    hole, socket, top, bottom = _revolution_stand_radii(settings, False)
+    seat = settings.stand_seat_depth
+    faces: list[np.ndarray] = []
+
+    outer_top = index_rings[0]
+    if seat > 0.0:
+        socket_top = index_rings[1]
+        socket_floor = index_rings[2]
+        hole_floor = index_rings[3]
+        hole_bottom = index_rings[4]
+        bottom_ring = index_rings[5]
+        faces.append(_annulus_faces(outer_top, socket_top, n_phi, top=True))
+        faces.append(_tube_faces(socket_top, socket_floor, n_phi, True))
+        faces.append(_annulus_faces(socket_floor, hole_floor, n_phi, top=True))
+    else:
+        hole_floor = None
+        hole_bottom = index_rings[1]
+        bottom_ring = index_rings[2]
+        faces.append(_annulus_faces(outer_top, hole_bottom, n_phi, top=True))
+
+    faces.append(_tube_faces(outer_top, bottom_ring, n_phi, False))
+    faces.append(_annulus_faces(bottom_ring, hole_bottom, n_phi, top=False))
+    top_of_hole = index_rings[3] if seat > 0.0 else index_rings[1]
+    faces.append(_tube_faces(hole_bottom, top_of_hole, n_phi, False))
+
+    mesh = Mesh(positions=positions, faces=np.concatenate(faces, axis=0))
+    if mesh.volume() < 0:
+        mesh.faces = mesh.faces[:, ::-1]
+    return mesh
+
+
+def _panel_footprint(settings: Settings) -> tuple[float, float, float, float]:
+    """Return (cx, cy, width, depth) of the plaque's print-bed footprint."""
+    width = settings.panel_width
+    curve = settings.curve_depth if settings.body == "curved" else 0.0
+    n = 64
+    xs: list[float] = []
+    ys: list[float] = []
+    for i in range(n + 1):
+        u = i / n
+        if curve > 1e-6:
+            radius = (width * width / 4.0 + curve * curve) / (2.0 * curve)
+            half_angle = math.asin(min(0.999999, width / (2.0 * radius)))
+            angle = (u - 0.5) * 2.0 * half_angle
+            px = radius * math.sin(angle)
+            py = radius - radius * math.cos(angle)
+            nx = math.sin(angle)
+            ny = -math.cos(angle)
+        else:
+            px = (u - 0.5) * width
+            py = 0.0
+            nx = 0.0
+            ny = -1.0
+        flare = settings.foot_depth if settings.base_height > 0.0 else 0.0
+        xs.extend([px + nx * settings.max_thickness, px - nx * flare])
+        ys.extend([py + ny * settings.max_thickness, py - ny * flare])
+    return (
+        (min(xs) + max(xs)) / 2.0,
+        (min(ys) + max(ys)) / 2.0,
+        max(xs) - min(xs),
+        max(ys) - min(ys),
+    )
+
+
+def _build_panel_stand(settings: Settings) -> Mesh:
+    """Rectangular plinth with a shallow pocket for the plaque foot."""
+    cx, cy, width, depth = _panel_footprint(settings)
+    clearance = settings.stand_clearance
+    pocket_w = width + 2.0 * clearance
+    pocket_d = depth + 2.0 * clearance
+    outer_w = max(pocket_w + 2.0 * settings.stand_margin, pocket_w + 3.0)
+    outer_d = max(pocket_d + 2.0 * settings.stand_margin, pocket_d + 3.0)
+    height = settings.stand_height
+    seat = settings.stand_seat_depth
+
+    x0, x1 = cx - outer_w / 2.0, cx + outer_w / 2.0
+    y0, y1 = cy - outer_d / 2.0, cy + outer_d / 2.0
+    px0, px1 = cx - pocket_w / 2.0, cx + pocket_w / 2.0
+    py0, py1 = cy - pocket_d / 2.0, cy + pocket_d / 2.0
+
+    points = [
+        (x0, y0, 0.0), (x1, y0, 0.0), (x1, y1, 0.0), (x0, y1, 0.0),
+        (x0, y0, height), (x1, y0, height), (x1, y1, height), (x0, y1, height),
+    ]
+    faces: list[np.ndarray] = []
+
+    def quad(ids: list[int], outward: np.ndarray) -> None:
+        _push_quad(faces, ids, np.asarray(points, dtype=np.float64), outward)
+
+    quad([0, 1, 2, 3], np.array([0.0, 0.0, -1.0]))
+    quad([0, 1, 5, 4], np.array([0.0, -1.0, 0.0]))
+    quad([1, 2, 6, 5], np.array([1.0, 0.0, 0.0]))
+    quad([2, 3, 7, 6], np.array([0.0, 1.0, 0.0]))
+    quad([3, 0, 4, 7], np.array([-1.0, 0.0, 0.0]))
+
+    if seat > 0.0:
+        floor_z = height - seat
+        points += [
+            (px0, py0, height), (px1, py0, height),
+            (px1, py1, height), (px0, py1, height),
+            (px0, py0, floor_z), (px1, py0, floor_z),
+            (px1, py1, floor_z), (px0, py1, floor_z),
+        ]
+        top = [4, 5, 6, 7]
+        pk_top = [8, 9, 10, 11]
+        pk_floor = [12, 13, 14, 15]
+        quad([top[0], top[1], pk_top[1], pk_top[0]], np.array([0.0, 0.0, 1.0]))
+        quad([top[1], top[2], pk_top[2], pk_top[1]], np.array([0.0, 0.0, 1.0]))
+        quad([top[2], top[3], pk_top[3], pk_top[2]], np.array([0.0, 0.0, 1.0]))
+        quad([top[3], top[0], pk_top[0], pk_top[3]], np.array([0.0, 0.0, 1.0]))
+        quad([pk_top[0], pk_top[1], pk_floor[1], pk_floor[0]], np.array([0.0, 1.0, 0.0]))
+        quad([pk_top[1], pk_top[2], pk_floor[2], pk_floor[1]], np.array([-1.0, 0.0, 0.0]))
+        quad([pk_top[2], pk_top[3], pk_floor[3], pk_floor[2]], np.array([0.0, -1.0, 0.0]))
+        quad([pk_top[3], pk_top[0], pk_floor[0], pk_floor[3]], np.array([1.0, 0.0, 0.0]))
+        quad([pk_floor[0], pk_floor[1], pk_floor[2], pk_floor[3]], np.array([0.0, 0.0, 1.0]))
+    else:
+        quad([4, 5, 6, 7], np.array([0.0, 0.0, 1.0]))
+
+    mesh = Mesh(positions=np.array(points, dtype=np.float64), faces=np.concatenate(faces, axis=0))
+    if mesh.volume() < 0:
+        mesh.faces = mesh.faces[:, ::-1]
+    return mesh
+
+
+def build_stand(settings: Settings) -> Mesh | None:
+    """Return the separate stand mesh, or ``None`` when not requested."""
+    if settings.stand != "separate":
+        return None
+    if settings.is_panel:
+        return _build_panel_stand(settings)
+    return _build_revolution_stand(settings)
+
+
 def _build_sphere(settings: Settings, image_map: ImageMap) -> Mesh:
     ro = settings.outer_radius
     ri = settings.inner_radius
@@ -162,6 +397,15 @@ def _build_sphere(settings: Settings, image_map: ImageMap) -> Mesh:
     ]
 
     rings = outer_rings + inner_rings
+    n_outer = len(outer_rings)
+    n_inner = len(inner_rings)
+    integrated = settings.stand == "integrated"
+    stand_start = len(rings)
+    if integrated:
+        rings += _integrated_revolution_stand(
+            settings, n_phi, z_bottom, bot_out
+        )
+
     positions = np.concatenate(rings, axis=0)
 
     index_rings = []
@@ -171,22 +415,28 @@ def _build_sphere(settings: Settings, image_map: ImageMap) -> Mesh:
         offset += ring.shape[0]
 
     faces = []
-    n_outer = len(outer_rings)
-    n_inner = len(inner_rings)
     for i in range(n_outer - 1):
         faces.append(_tube_faces(index_rings[i], index_rings[i + 1], n_phi, False))
     for i in range(n_inner - 1):
         idx = n_outer + i
         faces.append(_tube_faces(index_rings[idx], index_rings[idx + 1], n_phi, True))
     faces.append(_annulus_faces(index_rings[0], index_rings[n_outer], n_phi, top=True))
-    faces.append(
-        _annulus_faces(
-            index_rings[n_outer - 1],
-            index_rings[n_outer + n_inner - 1],
-            n_phi,
-            top=False,
+
+    body_outer = index_rings[n_outer - 1]
+    body_inner = index_rings[n_outer + n_inner - 1]
+    if integrated:
+        faces.extend(
+            _integrated_revolution_faces(
+                body_outer,
+                body_inner,
+                index_rings[stand_start],
+                index_rings[stand_start + 1],
+                index_rings[stand_start + 2],
+                n_phi,
+            )
         )
-    )
+    else:
+        faces.append(_annulus_faces(body_outer, body_inner, n_phi, top=False))
 
     return Mesh(positions=positions, faces=np.concatenate(faces, axis=0))
 
@@ -282,18 +532,39 @@ def _build_dome(settings: Settings, image_map: ImageMap) -> Mesh:
     hole_top = add_ring(_ring(bottom_in, z_base, n_phi))
     faces.append(_annulus_faces(inner_base, hole_top, n_phi, True))
 
+    integrated = settings.stand == "integrated"
     if settings.bottom_collar > 0:
         base_inner = add_ring(_ring(bottom_out, 0.0, n_phi))
         boss_bottom = add_ring(_ring(bottom_out, -settings.bottom_collar, n_phi))
         hole_bottom = add_ring(_ring(bottom_in, -settings.bottom_collar, n_phi))
         faces.append(_annulus_faces(outer_bottom, base_inner, n_phi, False))
         faces.append(_tube_faces(base_inner, boss_bottom, n_phi, False))
-        faces.append(_annulus_faces(boss_bottom, hole_bottom, n_phi, False))
-        faces.append(_tube_faces(hole_bottom, hole_top, n_phi, False))
+        body_outer = boss_bottom
+        body_inner = hole_bottom
+        z_low = -settings.bottom_collar
+        outer_max = bottom_out
     else:
         hole_bottom = add_ring(_ring(bottom_in, 0.0, n_phi))
-        faces.append(_annulus_faces(outer_bottom, hole_bottom, n_phi, False))
-        faces.append(_tube_faces(hole_bottom, hole_top, n_phi, False))
+        body_outer = outer_bottom
+        body_inner = hole_bottom
+        z_low = 0.0
+        outer_max = float(np.max(r_out_o[-1]))
+
+    if integrated:
+        stand_rings = _integrated_revolution_stand(
+            settings, n_phi, z_low, outer_max
+        )
+        stand_top = add_ring(stand_rings[0])
+        stand_base = add_ring(stand_rings[1])
+        stand_hole = add_ring(stand_rings[2])
+        faces.extend(
+            _integrated_revolution_faces(
+                body_outer, body_inner, stand_top, stand_base, stand_hole, n_phi
+            )
+        )
+    else:
+        faces.append(_annulus_faces(body_outer, body_inner, n_phi, top=False))
+    faces.append(_tube_faces(body_inner, hole_top, n_phi, False))
 
     positions = np.concatenate(rings, axis=0)
     mesh = Mesh(positions=positions, faces=np.concatenate(faces, axis=0))
@@ -375,6 +646,21 @@ def _build_panel(settings: Settings, image_map: ImageMap) -> Mesh:
     def bi(i: int, j: int) -> int:
         return front_count + i * (n_u + 1) + j
 
+    integrated = settings.stand == "integrated"
+    plinth_offset = positions.shape[0]
+    if integrated:
+        base_front = front[0].copy()
+        base_back = back[0].copy()
+        base_front[:, 2] = -settings.stand_height
+        base_back[:, 2] = -settings.stand_height
+        positions = np.concatenate([positions, base_front, base_back], axis=0)
+
+    def pfi(j: int) -> int:
+        return plinth_offset + j
+
+    def pbi(j: int) -> int:
+        return plinth_offset + (n_u + 1) + j
+
     for i in range(n_z):
         for j in range(n_u):
             outward = np.array([nx[i, j], ny[i, j], 0.0])
@@ -392,9 +678,14 @@ def _build_panel(settings: Settings, image_map: ImageMap) -> Mesh:
             )
 
     for j in range(n_u):
+        bottom = (
+            [pfi(j), pbi(j), pbi(j + 1), pfi(j + 1)]
+            if integrated
+            else [fi(0, j), bi(0, j), bi(0, j + 1), fi(0, j + 1)]
+        )
         _push_quad(
             faces,
-            [fi(0, j), bi(0, j), bi(0, j + 1), fi(0, j + 1)],
+            bottom,
             positions,
             np.array([0.0, 0.0, -1.0]),
         )
@@ -425,6 +716,34 @@ def _build_panel(settings: Settings, image_map: ImageMap) -> Mesh:
             right_out,
         )
 
+    if integrated:
+        for j in range(n_u):
+            front_out = np.array([nx[0, j], ny[0, j], 0.0])
+            _push_quad(
+                faces,
+                [fi(0, j), pfi(j), pfi(j + 1), fi(0, j + 1)],
+                positions,
+                front_out,
+            )
+            _push_quad(
+                faces,
+                [bi(0, j), bi(0, j + 1), pbi(j + 1), pbi(j)],
+                positions,
+                -front_out,
+            )
+        _push_quad(
+            faces,
+            [fi(0, 0), bi(0, 0), pbi(0), pfi(0)],
+            positions,
+            left_out,
+        )
+        _push_quad(
+            faces,
+            [fi(0, n_u), pfi(n_u), pbi(n_u), bi(0, n_u)],
+            positions,
+            right_out,
+        )
+
     mesh = Mesh(positions=positions, faces=np.concatenate(faces, axis=0))
     if mesh.volume() < 0:
         mesh.faces = mesh.faces[:, ::-1]
@@ -449,18 +768,27 @@ def mesh_counts(settings: Settings) -> dict:
     if settings.body == "dome":
         n_phi, n_theta = settings.dome_counts()
         has_collar = settings.bottom_collar > 0
-        triangles = 4 * n_phi * (n_theta + (4 if has_collar else 3))
-        vertices = n_phi * (2 * n_theta + (8 if has_collar else 6))
-        return {"vertices": vertices, "triangles": triangles}
+        tri = 4 * n_phi * (n_theta + (4 if has_collar else 3))
+        vert = n_phi * (2 * n_theta + (8 if has_collar else 6))
+        if settings.stand == "integrated":
+            tri += 6 * n_phi
+            vert += 3 * n_phi
+        return {"vertices": vert, "triangles": tri}
     if settings.is_panel:
         n_u, n_z = settings.panel_counts()
-        triangles = 4 * n_u * n_z + 4 * n_u + 4 * n_z
-        vertices = 2 * (n_u + 1) * (n_z + 1)
-        return {"vertices": vertices, "triangles": triangles}
+        tri = 4 * n_u * n_z + 4 * n_u + 4 * n_z
+        vert = 2 * (n_u + 1) * (n_z + 1)
+        if settings.stand == "integrated":
+            tri += 4 * n_u + 4
+            vert += 2 * (n_u + 1)
+        return {"vertices": vert, "triangles": tri}
     n_phi, n_theta = settings.ring_counts()
-    triangles = 4 * n_phi * (n_theta + 3)
-    vertices = n_phi * (2 * n_theta + 6)
-    return {"vertices": vertices, "triangles": triangles}
+    tri = 4 * n_phi * (n_theta + 3)
+    vert = n_phi * (2 * n_theta + 6)
+    if settings.stand == "integrated":
+        tri += 6 * n_phi
+        vert += 3 * n_phi
+    return {"vertices": vert, "triangles": tri}
 
 
 # --------------------------------------------------------------------------

@@ -11,6 +11,7 @@ Placement = Literal["front", "front_back", "full"]
 ReliefSide = Literal["outer", "inner"]
 FitMode = Literal["contain", "cover", "stretch"]
 Body = Literal["sphere", "dome", "flat", "curved"]
+Stand = Literal["none", "separate", "integrated"]
 
 
 class LayerSpec(BaseModel):
@@ -41,6 +42,12 @@ class Settings(BaseModel):
 
     # --- Body selection ------------------------------------------------
     body: Body = "sphere"
+
+    # --- Display stand -------------------------------------------------
+    stand: Stand = "none"
+    stand_height: float = Field(8.0, ge=2.0, le=40.0, description="Height of the display stand")
+    stand_margin: float = Field(6.0, ge=1.0, le=40.0, description="Extra base around the ornament footprint")
+    stand_clearance: float = Field(0.4, ge=0.0, le=2.0, description="Fit gap between ornament and stand")
 
     # --- Wall / relief ---------------------------------------------------
     diameter: float = Field(60.0, ge=25.0, le=200.0, description="Sphere or dome base diameter")
@@ -146,6 +153,41 @@ class Settings(BaseModel):
     @property
     def is_panel(self) -> bool:
         return self.body in ("flat", "curved")
+
+    @property
+    def has_stand(self) -> bool:
+        return self.stand != "none"
+
+    @property
+    def stand_seat_depth(self) -> float:
+        """How deep the ornament sits into a separate stand.
+
+        Plaques drop into a shallow locating pocket.  Sphere and dome bodies
+        drop in by their bottom collar, but always leave a solid floor.
+        """
+        if self.is_panel:
+            return 1.2
+        if self.bottom_collar <= 0.0:
+            return 0.0
+        return max(0.0, min(self.bottom_collar, self.stand_height - 1.5))
+
+    @property
+    def ornament_height(self) -> float:
+        """Height of the ornament body alone."""
+        if self.is_panel:
+            return self.panel_total_height
+        if self.body == "dome":
+            return self.dome_height + self.top_collar + self.bottom_collar
+        return 2.0 * self.outer_radius + self.top_collar + self.bottom_collar
+
+    @property
+    def assembled_height(self) -> float:
+        """Height of the ornament plus stand, measured from the print bed."""
+        if self.stand == "none":
+            return self.ornament_height
+        if self.stand == "integrated":
+            return self.ornament_height + self.stand_height
+        return self.ornament_height + self.stand_height - self.stand_seat_depth
 
     @property
     def panel_total_height(self) -> float:

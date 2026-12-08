@@ -125,3 +125,42 @@ def test_panel_counts_scale_with_resolution():
     assert fine[0] >= coarse[0]
     assert fine[1] >= coarse[1]
     assert coarse[0] >= 24 and coarse[1] >= 24
+
+
+def test_stand_defaults_are_off():
+    s = Settings()
+    assert s.stand == "none"
+    assert not s.has_stand
+    assert s.stand_height == pytest.approx(8.0)
+    assert s.assembled_height == pytest.approx(s.ornament_height)
+
+
+def test_stand_seat_depth_uses_the_bottom_collar():
+    s = Settings(stand="separate", stand_height=8.0, bottom_collar=3.0)
+    assert s.stand_seat_depth == pytest.approx(3.0)
+
+    no_collar = Settings(stand="separate", bottom_collar=0.0)
+    assert no_collar.stand_seat_depth == 0.0
+
+    short = Settings(stand="separate", stand_height=3.0, bottom_collar=3.0)
+    assert short.stand_seat_depth == pytest.approx(1.5)
+
+
+def test_panel_stand_always_has_a_shallow_seat():
+    for body in ("flat", "curved"):
+        s = Settings(body=body, stand="separate", bottom_collar=0.0)
+        assert s.stand_seat_depth == pytest.approx(1.2)
+
+
+def test_assembled_height_accounts_for_the_stand():
+    sphere = Settings(stand="separate", stand_height=8.0, bottom_collar=3.0)
+    assert sphere.assembled_height == pytest.approx(
+        sphere.ornament_height + 8.0 - sphere.stand_seat_depth
+    )
+    fused = Settings(stand="integrated", stand_height=8.0)
+    assert fused.assembled_height == pytest.approx(fused.ornament_height + 8.0)
+
+
+def test_rejects_unknown_stand_mode():
+    with pytest.raises(ValidationError):
+        Settings(stand="floating")

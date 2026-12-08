@@ -14,6 +14,7 @@ LithoOrb is a small web app that runs on your own computer. Pick one or more pho
 - **One-piece, watertight geometry** with a flat print bed contact surface.
 - **Sphere and dome** have a bottom light opening, optional top opening, and printable collars.
 - **Standing plaques** use a flared foot so they stay upright without supports.
+- **Optional display stand for every body** — a separate part or fused into the ornament, shaped as a round cradle for spheres/domes or a low plinth for plaques.
 - **Three photo placements** for sphere and dome — front only, front + back, or a full 360° wrap.
 - **Azimuthal-equidistant projection** for front and front + back modes, so the photo keeps its proportions instead of stretching at the edges.
 - **Fine control** over dimensions, wall thickness, openings, photo size, tone, mesh detail, and print hints.
@@ -55,8 +56,9 @@ Then open <http://127.0.0.1:8765>.
 3. **Arrange the layers.** Select a layer in the list or on the photo map, then set its position, scale, rotation, fit and opacity. Later layers paint over earlier ones; use the arrow buttons to reorder the stack.
 4. **Fit the photo** with Contain, Cover or Stretch. On spheres and domes, also choose a placement and photo width/height. The Photo map tab shows exactly what will be embossed.
 5. **Tune the ornament** — dimensions, walls, openings or plaque foot. Applying a hardware preset is a good starting point for sphere and dome bodies.
-6. **Check the 3D relief and the Backlit tab**, then press **Export ZIP**.
-7. Slice `ornament.stl`, print, and hold it up to a light.
+6. **Add a stand** if you want one: choose Separate or Integrated in the Display stand control, then adjust its height, lip and fit clearance.
+7. **Check the 3D relief and the Backlit tab**, then press **Export ZIP**.
+8. Slice `ornament.stl` (and `stand.stl` if you chose a separate stand), print, and hold it up to a light.
 
 Settings can be saved to and loaded from JSON with the **Save** and **Load** buttons. Photo data stays in memory on the server and is cleared when the server stops.
 
@@ -72,6 +74,32 @@ Settings can be saved to and loaded from JSON with the **Save** and **Load** but
 Sphere and dome share the opening, collar and projection controls. Plaques replace those with width, face height, border, foot height, and foot depth; the curved variant adds a curve-depth control.
 
 Defaults: 60 mm sphere; 60 mm × 52 mm dome; 80 mm wide plaque with a 100 mm face on a 14 mm foot (114 mm overall, 28 mm deep); curved plaque with a 16 mm curve. Walls default to 0.8 mm at white, 2.8 mm at black and 2.2 mm outside the photo.
+
+## Display stands
+
+Every body can sit on an optional stand. The stand is shaped for the body rather than shared:
+
+| Body | Stand shape | How it holds the ornament |
+| --- | --- | --- |
+| **Sphere** | Round ring cradle with a flared base | The bottom collar drops into a locating recess; the central hole keeps the light path open. |
+| **Dome** | Round ring cradle with a flared base | Same cradle and light hole, sized to the dome's base. |
+| **Plaque / Curved** | Low rectangular plinth | A shallow pocket sized to the foot holds the plaque upright. |
+
+Choose the mode in **Display stand**:
+
+- **None** — no stand geometry.
+- **Separate** — the stand is a second watertight part, exported as `stand.stl`. Print it on its base and drop the ornament in. A small clearance is built in so the two parts fit without forcing.
+- **Integrated** — the stand is fused into `ornament.stl` as one watertight solid. Holes and the light path are preserved.
+
+Stand controls:
+
+| Control | Default | What it does |
+| --- | --- | --- |
+| **Stand height** | 8.0 mm | Total height of the pedestal or plinth. |
+| **Stand lip** | 6.0 mm | Extra material around the ornament footprint for stability. |
+| **Fit clearance** | 0.4 mm | Gap between the ornament and a separate stand's locating recess. |
+
+The ornament sits in a separate stand by its bottom collar (up to 3 mm deep on the default sphere) or by 1.2 mm for a plaque pocket. `settings.txt` records the seat depth and the assembled height.
 
 ## Photo layers
 
@@ -114,6 +142,8 @@ Plaques do not use angular placement: their photo map covers the full rectangula
 | Ornament | Diameter / dome height | Size of sphere or dome. |
 | Ornament | Plaque width, face height, border, foot height, foot depth | Size and stability of a standing plaque. |
 | Ornament | Curve depth | How far the curved plaque bows forward. |
+| Ornament | Display stand | None, a separate part, or fused into the ornament. |
+| Ornament | Stand height / lip / clearance | Size of the pedestal and the fit around the ornament. |
 | Ornament | Wall at white / black | Thinnest and thickest parts of the photo relief. |
 | Ornament | Base wall | Thickness outside the photo. |
 | Projection | Placement, width, height, roll, feather | Where and how large the photo appears on a sphere or dome. |
@@ -155,6 +185,8 @@ The model is designed around a **0.4 mm nozzle**:
 
 **Plaques:** print with the flat foot on the bed and the photo facing forward. The flared foot is designed to keep the ornament from tipping; keep it solid. If the plaque is very tall and narrow, widen it or increase the foot depth.
 
+**Stands:** a separate stand prints flat on its base and needs no supports; a petg/PLA stand is fine. An integrated stand is already oriented correctly in `ornament.stl`—the flat base is on the bed. Keep the locating recess clean so the ornament seats fully.
+
 White or natural PLA/PETG transmits light best for sphere and dome bodies. The thinnest walls are delicate, so remove the brim carefully.
 
 If your slicer complains about the internal surface, lower the minimum wall slightly or increase mesh detail.
@@ -167,8 +199,9 @@ Every export includes `calibration.stl`: eight 12 × 12 mm tiles from **0.4 to 3
 
 | File | Contents |
 | --- | --- |
-| `ornament.stl` | The watertight binary STL, in millimetres. |
-| `settings.txt` | Every setting plus human-readable print notes for the selected body. |
+| `ornament.stl` | The watertight binary STL, in millimetres. Includes the stand when the integrated mode is selected. |
+| `stand.stl` | A separate watertight stand, only when the Separate mode is selected. |
+| `settings.txt` | Every setting plus human-readable print notes for the selected body and stand. |
 | `preview.png` | A backlit or reflected-light simulation of the finished ornament. |
 | `photo_map.png` | The composited photo map as it is projected. |
 | `calibration.stl` | The eight-tile thickness coupon. |
@@ -180,6 +213,7 @@ Every body is built as a closed shell:
 
 - **Sphere and dome:** an outer surface and an inner surface are sampled on the same angular grid, with wall thickness taken from the photo at each direction. The two surfaces are joined by a flat annulus at each opening, so there are no open edges. Cylindrical collars extend the openings.
 - **Plaques:** front and back faces share the same outline and are joined around the border. The front face carries the photo relief; the back is flat and flares into the foot. The whole panel is a single closed solid.
+- **Integrated stands:** the body's bottom rim is routed into a pedestal or plinth instead of a flat cap. The shared rim keeps the result one closed shell, so the exported STL stays watertight and the light hole continues through the stand.
 - The relief is embossed on the outside by default; switching to inside keeps the outside smooth.
 
 Sphere and dome front patches use the azimuthal equidistant formula `ρ = angular distance from the patch centre`, with `x = ρ · cos(angle)` and `y = ρ · sin(angle)` scaled by the requested angular width and height. This preserves shapes near the edge of the picture. Full 360° mode uses longitude/latitude sampling with the seam at the back.
@@ -193,7 +227,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-The suite covers settings validation, projection orientation, mirroring and roll, plaque sampling, watertightness for all four bodies, analytic mesh counts, preview texture layouts, multi-layer compositing and opacity, STL headers and sizes, calibration tiles, body-aware ZIP contents and print notes, and image tone controls.
+The suite covers settings validation, projection orientation, mirroring and roll, plaque sampling, watertightness for all four bodies, analytic mesh counts, preview texture layouts, multi-layer compositing and opacity, STL headers and sizes, calibration tiles, body-aware ZIP contents and print notes, stand geometry and fit, integrated-stand watertightness and counts, and image tone controls.
 
 ## Project layout
 

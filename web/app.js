@@ -1,4 +1,4 @@
-import { OrnamentViewer } from './js/viewer.js?v=5';
+import { OrnamentViewer } from './js/viewer.js?v=7';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 
@@ -36,6 +36,12 @@ const WALL_CONTROLS = [
   { key: 'min_thickness', label: 'Wall at white', unit: 'mm', min: 0.4, max: 3, step: 0.05, decimals: 2 },
   { key: 'max_thickness', label: 'Wall at black', unit: 'mm', min: 0.8, max: 8, step: 0.05, decimals: 2 },
   { key: 'base_thickness', label: 'Base wall (no photo)', unit: 'mm', min: 0.4, max: 8, step: 0.05, decimals: 2 },
+];
+
+const STAND_CONTROLS = [
+  { key: 'stand_height', label: 'Stand height', unit: 'mm', min: 2, max: 40, step: 0.5, decimals: 1 },
+  { key: 'stand_margin', label: 'Stand lip', unit: 'mm', min: 1, max: 40, step: 0.5, decimals: 1 },
+  { key: 'stand_clearance', label: 'Fit clearance', unit: 'mm', min: 0, max: 2, step: 0.05, decimals: 2 },
 ];
 
 const BODY_CONTROLS = {
@@ -319,6 +325,9 @@ function renderBodyControls() {
   renderDefs('group-body', BODY_CONTROLS[body] || BODY_CONTROLS.sphere, 'setting');
   renderDefs('group-openings', OPENING_CONTROLS[body] || [], 'setting');
   renderDefs('group-photo', PHOTO_CONTROLS, 'setting');
+  renderDefs('group-stand', STAND_CONTROLS, 'setting');
+  const standGroup = document.getElementById('group-stand');
+  if (standGroup) standGroup.hidden = !settings.stand || settings.stand === 'none';
   els.projectionBlock.hidden = isPanel();
   els.openingsBlock.hidden = isPanel();
 }
@@ -384,6 +393,17 @@ function renderSegments() {
     ],
     () => settings.body,
     (value) => selectBody(value)
+  );
+
+  makeSegment(
+    'seg-stand',
+    [
+      { value: 'none', label: 'No stand' },
+      { value: 'separate', label: 'Separate' },
+      { value: 'integrated', label: 'Integrated' },
+    ],
+    () => settings.stand || 'none',
+    (value) => commitSetting('stand', value, true)
   );
 
   makeSegment(
@@ -461,6 +481,7 @@ function commitSetting(key, value, refresh = true) {
   if (typeof value === 'number' && !Number.isFinite(value)) return;
   settings[key] = value;
   applyConstraints(key);
+  if (key === 'stand') renderBodyControls();
   if (refresh) refreshControls();
   else document.querySelectorAll('.control').forEach((control) => control._sync?.());
   updateSizeTag();
@@ -902,6 +923,9 @@ function renderStats(stats) {
     chips.push(`${fmt(stats.overall_height)} mm tall`);
   }
   chips.push(`${fmt(stats.wall_min)}–${fmt(stats.wall_max)} mm wall`);
+  if (stats.has_stand) {
+    chips.push(stats.stand === 'integrated' ? 'integrated stand' : 'separate stand');
+  }
   chips.push(`${Math.round(stats.triangles / 1000)}k triangles`);
   chips.push(`${stats.stl_mb} MB STL`);
 
@@ -932,6 +956,13 @@ function renderStats(stats) {
       ['Mesh', `${stats.segments[0]} × ${stats.segments[1]}`],
       ['Point spacing', `${fmt(stats.texel)} mm`],
     ];
+  }
+  if (stats.has_stand) {
+    rows.push([
+      'Stand',
+      `${stats.stand === 'integrated' ? 'fused' : 'separate'} · ${fmt(stats.stand_height)} mm`,
+    ]);
+    rows.push(['Assembled height', `${fmt(stats.assembled_height)} mm`]);
   }
   els.statsGrid.textContent = '';
   rows.forEach(([label, value]) => {
@@ -1168,7 +1199,11 @@ async function exportZip() {
     const match = disposition.match(/filename="([^"]+)"/);
     const filename = match ? match[1] : 'litho-ornament.zip';
     downloadBlob(blob, filename);
-    toast('ZIP ready: ornament.stl, preview.png, settings.txt and more', 'ok');
+    const files =
+      settings.stand === 'separate'
+        ? 'ornament.stl, stand.stl, preview.png and more'
+        : 'ornament.stl, preview.png, settings.txt and more';
+    toast(`ZIP ready: ${files}`, 'ok');
   } catch (error) {
     toast(error.message || 'Export failed', 'error');
   } finally {

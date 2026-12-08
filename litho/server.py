@@ -156,7 +156,6 @@ def _stats(settings: Settings) -> dict:
     if settings.is_panel:
         n_u, n_z = settings.panel_counts()
         outer = settings.panel_width
-        height = settings.panel_total_height
         inner = None
         top_opening = None
         bottom_opening = None
@@ -165,7 +164,6 @@ def _stats(settings: Settings) -> dict:
     elif settings.body == "dome":
         n_phi, n_theta = settings.dome_counts()
         outer = settings.diameter
-        height = settings.dome_height + settings.top_collar + settings.bottom_collar
         inner = max(0.0, 2.0 * (settings.outer_radius - settings.max_thickness))
         top_opening = settings.top_hole
         bottom_opening = settings.bottom_hole
@@ -174,7 +172,6 @@ def _stats(settings: Settings) -> dict:
     else:
         n_phi, n_theta = settings.ring_counts()
         outer = settings.diameter
-        height = settings.diameter + settings.top_collar + settings.bottom_collar
         inner = settings.inner_radius * 2.0
         top_opening = settings.top_hole
         bottom_opening = settings.bottom_hole
@@ -184,7 +181,8 @@ def _stats(settings: Settings) -> dict:
     return {
         "body": settings.body,
         "outer_diameter": round(outer, 2),
-        "overall_height": round(height, 2),
+        "overall_height": round(settings.ornament_height, 2),
+        "assembled_height": round(settings.assembled_height, 2),
         "inner_diameter": None if inner is None else round(inner, 2),
         "depth": None if depth is None else round(depth, 2),
         "top_opening": None if top_opening is None else round(top_opening, 2),
@@ -195,6 +193,10 @@ def _stats(settings: Settings) -> dict:
         "segments": [n_u, n_z] if settings.is_panel else [n_phi, n_theta],
         "triangles": counts["triangles"],
         "stl_mb": round(counts["triangles"] * 50 / 1_000_000, 1),
+        "stand": settings.stand,
+        "has_stand": settings.has_stand,
+        "stand_height": settings.stand_height,
+        "stand_seat_depth": round(settings.stand_seat_depth, 2),
     }
 
 
@@ -243,6 +245,21 @@ def _warnings(settings: Settings) -> list[str]:
         notes.append("Thickness range is narrow; the photo will look flat when backlit.")
     if settings.base_thickness >= settings.max_thickness - 0.01:
         notes.append("Base wall equals maximum thickness, so the area outside the photo will be dark.")
+
+    if settings.has_stand:
+        if settings.stand_height < 4.0:
+            notes.append("The stand is short; raise stand height for a more stable base.")
+        if settings.is_panel:
+            if settings.stand_margin < 3.0:
+                notes.append("The stand lip is narrow; increase stand margin for a sturdier plinth.")
+        elif settings.stand_seat_depth <= 0.0:
+            notes.append(
+                "This ornament has no bottom collar, so its stand is a flat platform without a locating recess."
+            )
+        if settings.stand == "integrated" and settings.is_panel:
+            notes.append(
+                "The fused plinth matches the foot footprint; keep the foot wide so the taller part stays upright."
+            )
     return notes
 
 

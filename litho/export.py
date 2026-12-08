@@ -8,8 +8,43 @@ from datetime import datetime
 
 from .config import Settings
 from .imaging import ImageMap, backlit_preview_png, map_preview_png
-from .mesh import build_mesh
+from .mesh import build_mesh, build_stand
 from .stl import CALIBRATION_THICKNESSES, calibration_stl_bytes, mesh_to_stl_bytes
+
+
+def stand_notes(settings: Settings) -> list[str]:
+    """Human-readable stand description, empty when no stand is selected."""
+    if settings.stand == "none":
+        return []
+    lines = [
+        "Stand",
+        "-----",
+        f"Mode:                {settings.stand}",
+        f"Stand height:        {settings.stand_height:.1f} mm",
+        f"Stand margin:        {settings.stand_margin:.1f} mm",
+        f"Fit clearance:       {settings.stand_clearance:.1f} mm",
+        f"Seat depth:          {settings.stand_seat_depth:.1f} mm",
+        "",
+    ]
+    if settings.is_panel:
+        lines += [
+            "The stand is a rectangular plinth with a locating pocket sized to",
+            f"the foot. Drop the plaque {settings.stand_seat_depth:.1f} mm into the pocket;",
+            "the pocket walls keep it upright.",
+        ]
+    else:
+        lines += [
+            "The stand is a round ring cradle with a locating recess for the",
+            "bottom collar and a central light hole. The recess catches the",
+            "ornament so the light opening stays aligned.",
+        ]
+    lines += [
+        "",
+        "The stand is a separate part (stand.stl); print it flat on its base."
+        if settings.stand == "separate"
+        else "The stand is fused into ornament.stl; no separate part is needed.",
+    ]
+    return lines
 
 
 def print_notes(settings: Settings) -> str:
@@ -27,12 +62,16 @@ def print_notes(settings: Settings) -> str:
         ]
         dimensions = [
             f"Panel width:         {settings.panel_width:.1f} mm",
-            f"Overall height:      {settings.panel_total_height:.1f} mm",
+            f"Ornament height:     {settings.ornament_height:.1f} mm",
             f"Photo opening:       {settings.panel_inner_width:.1f} x {settings.panel_inner_height:.1f} mm",
             f"Foot depth:          {settings.foot_depth:.1f} mm",
             f"Foot height:         {settings.base_height:.1f} mm",
             f"Curve sagitta:       {settings.curve_depth:.1f} mm",
         ]
+        if settings.has_stand:
+            dimensions.append(
+                f"Assembled height:    {settings.assembled_height:.1f} mm"
+            )
         geometry = [
             "The plaque is a closed solid with a front relief surface and a",
             "flat back. If your slicer warns about the internal relief,",
@@ -49,10 +88,14 @@ def print_notes(settings: Settings) -> str:
         dimensions = [
             f"Base diameter:       {settings.diameter:.1f} mm",
             f"Dome height:         {settings.dome_height:.1f} mm",
-            f"Overall height:      {settings.dome_height + settings.top_collar + settings.bottom_collar:.1f} mm",
+            f"Ornament height:     {settings.ornament_height:.1f} mm",
             f"Top opening:         {settings.top_hole:.1f} mm",
             f"Bottom opening:      {settings.bottom_hole:.1f} mm",
         ]
+        if settings.has_stand:
+            dimensions.append(
+                f"Assembled height:    {settings.assembled_height:.1f} mm"
+            )
         geometry = [
             "The shell is a closed solid with a bottom light opening and an",
             "optional top collar. The base ring is planar, so no supports are",
@@ -71,10 +114,14 @@ def print_notes(settings: Settings) -> str:
         ]
         dimensions = [
             f"Outer diameter:      {settings.diameter:.1f} mm",
-            f"Overall height:      {2 * settings.outer_radius + settings.top_collar + settings.bottom_collar:.1f} mm",
+            f"Ornament height:     {settings.ornament_height:.1f} mm",
             f"Top opening:         {settings.top_hole:.1f} mm",
             f"Bottom opening:      {settings.bottom_hole:.1f} mm",
         ]
+        if settings.has_stand:
+            dimensions.append(
+                f"Assembled height:    {settings.assembled_height:.1f} mm"
+            )
         geometry = []
 
     lines = [
@@ -98,6 +145,7 @@ def print_notes(settings: Settings) -> str:
         f"Base wall:           {settings.base_thickness:.2f} mm",
         *dimensions,
         "",
+        *([*stand_notes(settings), ""] if settings.has_stand else []),
         "Thickness calibration coupon (separate file, optional):",
         "Eight 12 x 12 mm tiles, left to right, are",
         ", ".join(f"{t:.1f}" for t in CALIBRATION_THICKNESSES),
@@ -119,10 +167,13 @@ def settings_text(settings: Settings) -> str:
 def build_export_zip(settings: Settings, image_map: ImageMap, source_name: str = "") -> bytes:
     mesh = build_mesh(settings, image_map)
     stl = mesh_to_stl_bytes(mesh)
+    stand = build_stand(settings)
 
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         zf.writestr("ornament.stl", stl)
+        if stand is not None:
+            zf.writestr("stand.stl", mesh_to_stl_bytes(stand))
         zf.writestr("settings.txt", settings_text(settings))
         zf.writestr("preview.png", backlit_preview_png(image_map, settings, width=700))
         zf.writestr("photo_map.png", map_preview_png(image_map))

@@ -6,7 +6,7 @@ from PIL import Image
 
 from litho.config import Settings
 from litho.imaging import prepare_map
-from litho.mesh import build_mesh, mesh_counts, mesh_report
+from litho.mesh import build_mesh, build_stand, mesh_counts, mesh_report
 
 
 def coarse_settings(**overrides) -> Settings:
@@ -130,3 +130,57 @@ def test_panel_bounds_cover_the_requested_face():
     assert np.max(mesh.positions[:, 0]) <= (
         settings.panel_width / 2.0 + settings.base_thickness + 1e-6
     )
+
+
+@pytest.mark.parametrize("body", ["sphere", "dome", "flat", "curved"])
+def test_separate_stand_is_a_watertight_part(body):
+    settings = body_settings(body).model_copy(update={"stand": "separate"})
+    stand = build_stand(settings)
+    assert stand is not None
+    report = mesh_report(stand)
+    assert report["open_edges"] == 0
+    assert report["nonmanifold_edges"] == 0
+    assert report["volume_mm3"] > 0
+
+
+@pytest.mark.parametrize("body", ["sphere", "dome", "flat", "curved"])
+def test_integrated_stand_stays_watertight(body):
+    settings = body_settings(body).model_copy(update={"stand": "integrated"})
+    mesh = build_mesh(settings, make_map(settings))
+    report = mesh_report(mesh)
+    assert report["open_edges"] == 0
+    assert report["nonmanifold_edges"] == 0
+    assert report["volume_mm3"] > 0
+
+
+@pytest.mark.parametrize("body", ["sphere", "dome", "flat", "curved"])
+def test_analytic_counts_include_the_integrated_stand(body):
+    settings = body_settings(body).model_copy(update={"stand": "integrated"})
+    counts = mesh_counts(settings)
+    mesh = build_mesh(settings, make_map(settings))
+    assert counts["triangles"] == mesh.triangle_count
+    assert counts["vertices"] == mesh.vertex_count
+
+
+@pytest.mark.parametrize("body", ["sphere", "dome"])
+def test_integrated_stand_extends_below_the_body(body):
+    settings = body_settings(body).model_copy(update={"stand": "integrated"})
+    plain = body_settings(body)
+    mesh = build_mesh(settings, make_map(settings))
+    body_mesh = build_mesh(plain, make_map(plain))
+    assert mesh.positions[:, 2].min() == pytest.approx(
+        body_mesh.positions[:, 2].min() - settings.stand_height
+    )
+
+
+def test_integrated_panel_stand_extends_below_the_plinth():
+    settings = body_settings("flat").model_copy(update={"stand": "integrated"})
+    mesh = build_mesh(settings, make_map(settings))
+    assert mesh.positions[:, 2].min() == pytest.approx(-settings.stand_height)
+    assert mesh.positions[:, 2].max() == pytest.approx(settings.panel_total_height)
+
+
+def test_stand_is_none_when_not_requested():
+    assert build_stand(body_settings("sphere")) is None
+    integrated = body_settings("sphere").model_copy(update={"stand": "integrated"})
+    assert build_stand(integrated) is None

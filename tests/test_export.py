@@ -9,6 +9,7 @@ from PIL import Image
 from litho.config import Settings
 from litho.export import build_export_zip, print_notes, settings_text
 from litho.imaging import prepare_map
+from litho.mesh import build_stand
 
 
 def demo_export() -> tuple[bytes, Settings]:
@@ -121,3 +122,41 @@ def test_curved_plaque_export_is_a_complete_zip():
         data = zf.read("ornament.stl")
         assert data[:8] == b"LithoOrb"
         assert struct.unpack("<I", data[80:84])[0] > 1000
+
+
+def test_separate_stand_adds_stand_stl():
+    settings = Settings(stand="separate", diameter=30.0, texel=2.0)
+    image_map = prepare_map(Image.new("L", (64, 64), 128), settings)
+    payload = build_export_zip(settings, image_map)
+    with zipfile.ZipFile(io.BytesIO(payload)) as zf:
+        names = set(zf.namelist())
+        assert "stand.stl" in names
+        data = zf.read("stand.stl")
+        assert data[:8] == b"LithoOrb"
+        count = struct.unpack("<I", data[80:84])[0]
+        assert count == build_stand(settings).triangle_count
+        assert "Stand" in zf.read("settings.txt").decode()
+
+
+def test_integrated_stand_is_fused_into_the_ornament():
+    settings = Settings(stand="integrated", diameter=30.0, texel=2.0)
+    image_map = prepare_map(Image.new("L", (64, 64), 128), settings)
+    payload = build_export_zip(settings, image_map)
+    with zipfile.ZipFile(io.BytesIO(payload)) as zf:
+        names = set(zf.namelist())
+        assert "stand.stl" not in names
+        text = zf.read("settings.txt").decode()
+        assert "fused into ornament.stl" in text
+
+
+def test_print_notes_describe_each_stand_mode():
+    separate = print_notes(Settings(stand="separate"))
+    assert "Stand" in separate
+    assert "separate part (stand.stl)" in separate
+    assert "Seat depth:" in separate
+
+    integrated = print_notes(Settings(stand="integrated"))
+    assert "fused into ornament.stl" in integrated
+    assert "Assembled height:" in integrated
+
+    assert "Stand\n" not in print_notes(Settings(stand="none"))

@@ -69,6 +69,12 @@ export class OrnamentViewer {
       metalness: 0.02,
       side: THREE.DoubleSide,
     });
+    this.standMat = new THREE.MeshStandardMaterial({
+      color: 0xe6dfd2,
+      roughness: 0.72,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    });
 
     this._cutUniforms = this.sphereMat.userData.cutUniforms;
 
@@ -113,24 +119,56 @@ export class OrnamentViewer {
     return this.settings?.body || 'sphere';
   }
 
+  _isPanel() {
+    return this.settings?.body === 'flat' || this.settings?.body === 'curved';
+  }
+
+  _bodyBottom() {
+    const s = this.settings;
+    if (!s) return 0;
+    if (s.body === 'flat' || s.body === 'curved') return 0;
+    if (s.body === 'dome') return s.bottom_collar > 0 ? -s.bottom_collar : 0;
+    return -(s.diameter / 2 + s.bottom_collar);
+  }
+
+  _seatDepth() {
+    const s = this.settings;
+    if (!s) return 0;
+    if (s.body === 'flat' || s.body === 'curved') return 1.2;
+    if (s.bottom_collar <= 0) return 0;
+    return Math.max(0, Math.min(s.bottom_collar, s.stand_height - 1.5));
+  }
+
   _dimensions() {
     const s = this.settings;
     if (!s) return { extent: 60, height: 60, depth: 60, targetZ: 0 };
+    let dims;
     if (s.body === 'flat' || s.body === 'curved') {
       const height = s.panel_total_height ?? s.base_height + s.panel_height;
-      return {
+      dims = {
         extent: Math.max(s.panel_width, height),
         height,
         depth: Math.max(s.foot_depth, s.max_thickness),
         targetZ: height * 0.55,
       };
+    } else {
+      const R = s.diameter / 2;
+      if (s.body === 'dome') {
+        const height = s.dome_height;
+        dims = { extent: Math.max(2 * R, height), height, depth: 2 * R, targetZ: height * 0.52 };
+      } else {
+        dims = { extent: 2 * R, height: 2 * R, depth: 2 * R, targetZ: 0 };
+      }
     }
-    const R = s.diameter / 2;
-    if (s.body === 'dome') {
-      const height = s.dome_height;
-      return { extent: Math.max(2 * R, height), height, depth: 2 * R, targetZ: height * 0.52 };
+
+    if (s.stand && s.stand !== 'none') {
+      const drop =
+        s.stand === 'integrated' ? s.stand_height : s.stand_height - this._seatDepth();
+      dims.height += drop;
+      dims.extent = Math.max(dims.extent, dims.height);
+      dims.targetZ -= drop / 2;
     }
-    return { extent: 2 * R, height: 2 * R, depth: 2 * R, targetZ: 0 };
+    return dims;
   }
 
   setSettings(settings) {
@@ -173,15 +211,248 @@ export class OrnamentViewer {
       const panel = new THREE.Mesh(this._panelGeometry(), this.bodyMat);
       this.group.add(panel);
       this._panel = panel;
-      return;
-    }
-
-    if (s.body === 'dome') {
+    } else if (s.body === 'dome') {
       this._buildDome();
+    } else {
+      this._buildSphere();
+    }
+
+    this._buildStand();
+  }
+
+  _buildStand() {
+    const s = this.settings;
+    if (!s || !s.stand || s.stand === 'none') return;
+    const integrated = s.stand === 'integrated';
+    if (this._isPanel()) this._buildPanelStand(integrated);
+    else this._buildRevolutionStand(integrated);
+  }
+
+  _addStandMesh(geometry, z) {
+    const mesh = new THREE.Mesh(geometry, this.standMat);
+    if (z !== undefined) mesh.position.z = z;
+    this.group.add(mesh);
+    return mesh;
+  }
+
+  _revolutionContact() {
+    const s = this.settings;
+    const collar = s.bottom_hole / 2 + s.collar_wall;
+    if (s.body === 'dome' && s.bottom_collar <= 0) {
+      return Math.max(0.01, s.diameter / 2);
+    }
+    return collar;
+  }
+
+  _standRadii(integrated) {
+    const s = this.settings;
+    const R = s.diameter / 2;
+    const hole = s.bottom_hole / 2;
+    const collar = hole + s.collar_wall;
+    const bottom = (top) => top + s.stand_margin * 0.35;
+    if (integrated) {
+      const top = this._revolutionContact() + Math.max(s.stand_margin, 2);
+      return { hole, socket: top, top, bottom: bottom(top) };
+    }
+    const socket = collar + s.stand_clearance;
+    const contact = s.body === 'dome' ? R : socket;
+    const top = Math.max(contact + s.stand_margin, socket + 1.2);
+    return { hole, socket, top, bottom: bottom(top) };
+  }
+
+  _buildRevolutionStand(integrated) {
+    const s = this.settings;
+    const { hole, socket, top, bottom } = this._standRadii(integrated);
+    const H = s.stand_height;
+    const seat = integrated ? 0 : this._seatDepth();
+    const zBottom = this._bodyBottom();
+    const zTop = integrated ? zBottom : zBottom + seat;
+    const zBase = zTop - H;
+
+    const tube = (r0, r1, h, z) => {
+      if (h < 1e-4) return;
+      const geo = new THREE.CylinderGeometry(r0, r1, h, 96, 1, true);
+      const mesh = this._addStandMesh(geo);
+      mesh.rotation.x = Math.PI / 2;
+      mesh.position.z = z;
+    };
+
+    tube(top, bottom, H, (zTop + zBase) / 2);
+
+    if (!integrated) {
+      // Exposed top face and the locating recess.
+      const topFace = new THREE.RingGeometry(Math.max(0.01, socket), top, 96);
+      this._addStandMesh(topFace, zTop);
+      tube(socket, socket, seat, zTop - seat / 2);
+      const floor = new THREE.RingGeometry(Math.max(0.01, hole), socket, 96);
+      this._addStandMesh(floor, zTop - seat);
+      tube(hole, hole, H - seat, zBase + (H - seat) / 2);
+    } else {
+      // The fused skirt meets the body's bottom rim.  A dome without a bottom
+      // collar meets at its wide base; otherwise it meets at the small collar.
+      const shoulder = new THREE.RingGeometry(
+        Math.max(0.01, this._revolutionContact()),
+        top,
+        96
+      );
+      this._addStandMesh(shoulder, zTop);
+      tube(hole, hole, H, (zTop + zBase) / 2);
+    }
+
+    const baseRing = new THREE.RingGeometry(Math.max(0.01, hole), bottom, 96);
+    const base = this._addStandMesh(baseRing, zBase);
+    base.rotation.x = Math.PI;
+  }
+
+  _panelFootprint() {
+    const s = this.settings;
+    const W = s.panel_width;
+    const curve = s.body === 'curved' ? Math.max(0, s.curve_depth) : 0;
+    const flare = s.base_height > 0 ? s.foot_depth : 0;
+    let radius = 0;
+    let halfAngle = 0;
+    if (curve > 1e-6) {
+      radius = (W * W / 4 + curve * curve) / (2 * curve);
+      halfAngle = Math.asin(Math.min(0.999999, W / (2 * radius)));
+    }
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    const n = 64;
+    for (let i = 0; i <= n; i++) {
+      const u = i / n;
+      let px;
+      let py;
+      let nx;
+      let ny;
+      if (curve > 1e-6) {
+        const angle = (u - 0.5) * 2 * halfAngle;
+        px = radius * Math.sin(angle);
+        py = radius - radius * Math.cos(angle);
+        nx = Math.sin(angle);
+        ny = -Math.cos(angle);
+      } else {
+        px = (u - 0.5) * W;
+        py = 0;
+        nx = 0;
+        ny = -1;
+      }
+      const xs = [px + nx * s.max_thickness, px - nx * flare];
+      const ys = [py + ny * s.max_thickness, py - ny * flare];
+      minX = Math.min(minX, ...xs);
+      maxX = Math.max(maxX, ...xs);
+      minY = Math.min(minY, ...ys);
+      maxY = Math.max(maxY, ...ys);
+    }
+    return {
+      cx: (minX + maxX) / 2,
+      cy: (minY + maxY) / 2,
+      width: maxX - minX,
+      depth: maxY - minY,
+    };
+  }
+
+  _panelPlinthGeometry(nU = 96) {
+    // Extrude the plaque's bottom cross-section straight down so the fused
+    // plinth matches the body's real footprint (a curved prism for the
+    // curved plaque, a rectangle for the flat one).
+    const s = this.settings;
+    const W = s.panel_width;
+    const thickness = Math.max(0.6, s.base_thickness);
+    const curve = s.body === 'curved' ? Math.max(0, s.curve_depth) : 0;
+    const flare = s.base_height > 0 ? s.foot_depth : 0;
+    const H = s.stand_height;
+    let radius = 0;
+    let halfAngle = 0;
+    if (curve > 1e-6) {
+      radius = (W * W / 4 + curve * curve) / (2 * curve);
+      halfAngle = Math.asin(Math.min(0.999999, W / (2 * radius)));
+    }
+    const front = [];
+    const back = [];
+    for (let i = 0; i <= nU; i++) {
+      const u = i / nU;
+      let px;
+      let py;
+      let nx;
+      let ny;
+      if (curve > 1e-6) {
+        const a = (u - 0.5) * 2 * halfAngle;
+        px = radius * Math.sin(a);
+        py = radius - radius * Math.cos(a);
+        nx = Math.sin(a);
+        ny = -Math.cos(a);
+      } else {
+        px = (u - 0.5) * W;
+        py = 0;
+        nx = 0;
+        ny = -1;
+      }
+      front.push([px + nx * thickness, py + ny * thickness]);
+      back.push([px - nx * flare, py - ny * flare]);
+    }
+
+    const positions = [];
+    for (const z of [0, -H]) {
+      for (const p of front) positions.push(p[0], p[1], z);
+      for (const p of back) positions.push(p[0], p[1], z);
+    }
+    const count = 2 * (nU + 1);
+    const f = (i) => i;
+    const b = (i) => nU + 1 + i;
+    const indices = [];
+    const quad = (a, c, d, e) => {
+      indices.push(a, c, d, a, d, e);
+    };
+    for (let i = 0; i < nU; i++) {
+      quad(f(i), f(i + 1), count + f(i + 1), count + f(i));
+      quad(b(i), count + b(i), count + b(i + 1), b(i + 1));
+      quad(count + f(i), count + b(i), count + b(i + 1), count + f(i + 1));
+    }
+    quad(f(0), count + f(0), count + b(0), b(0));
+    quad(f(nU), b(nU), count + b(nU), count + f(nU));
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    const flat = geo.toNonIndexed();
+    flat.computeVertexNormals();
+    return flat;
+  }
+
+  _buildPanelStand(integrated) {
+    const s = this.settings;
+    const fp = this._panelFootprint();
+    const H = s.stand_height;
+    const seat = integrated ? 0 : 1.2;
+
+    if (integrated) {
+      this._addStandMesh(this._panelPlinthGeometry());
       return;
     }
 
-    this._buildSphere();
+    const clearance = s.stand_clearance;
+    const pocketW = fp.width + 2 * clearance;
+    const pocketD = fp.depth + 2 * clearance;
+    const outerW = Math.max(pocketW + 2 * s.stand_margin, pocketW + 3);
+    const outerD = Math.max(pocketD + 2 * s.stand_margin, pocketD + 3);
+    const baseH = H - seat;
+    const rimX = (outerW - pocketW) / 2;
+    const rimY = (outerD - pocketD) / 2;
+
+    const addBox = (w, d, h, x, y, z) => {
+      const geo = new THREE.BoxGeometry(Math.max(0.1, w), Math.max(0.1, d), Math.max(0.1, h));
+      const mesh = this._addStandMesh(geo);
+      mesh.position.set(fp.cx + x, fp.cy + y, z);
+    };
+
+    // Solid slab below the pocket, then a four-sided rim around the pocket.
+    addBox(outerW, outerD, baseH, 0, 0, -baseH / 2);
+    addBox(outerW, rimY, seat, 0, -(pocketD / 2 + rimY / 2), seat / 2);
+    addBox(outerW, rimY, seat, 0, pocketD / 2 + rimY / 2, seat / 2);
+    addBox(rimX, pocketD, seat, -(pocketW / 2 + rimX / 2), 0, seat / 2);
+    addBox(rimX, pocketD, seat, pocketW / 2 + rimX / 2, 0, seat / 2);
   }
 
   _buildSphere() {
@@ -523,6 +794,9 @@ export class OrnamentViewer {
       this.rimMat.color.set(0x6b4e2f);
       this.rimMat.emissive.set(0xffb765);
       this.rimMat.emissiveIntensity = 0.25;
+      this.standMat.color.set(0x3a2f24);
+      this.standMat.emissive.set(0xffb765);
+      this.standMat.emissiveIntensity = 0.05;
       this.ambient.intensity = 0.28;
       this.key.intensity = 0.35;
       this.fill.intensity = 0.12;
@@ -547,13 +821,22 @@ export class OrnamentViewer {
       this.rimMat.color.set(0xf7f3ec);
       this.rimMat.emissive.set(0x000000);
       this.rimMat.emissiveIntensity = 0;
+      this.standMat.color.set(0xe6dfd2);
+      this.standMat.emissive.set(0x000000);
+      this.standMat.emissiveIntensity = 0;
       this.ambient.intensity = 1.35;
       this.key.intensity = 2.4;
       this.fill.intensity = 0.75;
       this.rim.intensity = 1.1;
       this._applyTextures();
     }
-    for (const material of [this.sphereMat, this.bodyMat, this.collarMat, this.rimMat]) {
+    for (const material of [
+      this.sphereMat,
+      this.bodyMat,
+      this.collarMat,
+      this.rimMat,
+      this.standMat,
+    ]) {
       material.needsUpdate = true;
     }
   }
