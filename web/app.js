@@ -1,4 +1,4 @@
-import { OrnamentViewer } from './js/viewer.js?v=7';
+import { OrnamentViewer } from './js/viewer.js?v=8';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 
@@ -38,10 +38,21 @@ const WALL_CONTROLS = [
   { key: 'base_thickness', label: 'Base wall (no photo)', unit: 'mm', min: 0.4, max: 8, step: 0.05, decimals: 2 },
 ];
 
-const STAND_CONTROLS = [
+const STAND_COMMON = [
   { key: 'stand_height', label: 'Stand height', unit: 'mm', min: 2, max: 40, step: 0.5, decimals: 1 },
   { key: 'stand_margin', label: 'Stand lip', unit: 'mm', min: 1, max: 40, step: 0.5, decimals: 1 },
+  { key: 'stand_flare', label: 'Pedestal flare', unit: 'mm', min: 0, max: 30, step: 0.5, decimals: 1 },
+  { key: 'stand_chamfer', label: 'Edge chamfer', unit: 'mm', min: 0, max: 12, step: 0.5, decimals: 1 },
+];
+
+const STAND_SEPARATE = [
   { key: 'stand_clearance', label: 'Fit clearance', unit: 'mm', min: 0, max: 2, step: 0.05, decimals: 2 },
+];
+
+const STAND_PANEL = [
+  { key: 'stand_plinth_width', label: 'Plinth width (0 = auto)', unit: 'mm', min: 0, max: 400, step: 1, decimals: 0 },
+  { key: 'stand_plinth_depth', label: 'Plinth depth (0 = auto)', unit: 'mm', min: 0, max: 400, step: 1, decimals: 0 },
+  { key: 'stand_pocket_depth', label: 'Pocket depth (0 = auto)', unit: 'mm', min: 0, max: 30, step: 0.5, decimals: 1 },
 ];
 
 const BODY_CONTROLS = {
@@ -156,6 +167,7 @@ const els = {
   resetBtn: $('#btn-reset'),
   projectionBlock: $('#projection-block'),
   openingsBlock: $('#openings-block'),
+  ornamentToggles: $('#group-ornament-toggles'),
 };
 
 // ---------------------------------------------------------------------------
@@ -216,6 +228,64 @@ function currentMapAspect() {
     return innerW / innerH;
   }
   return Math.max(0.05, settings.picture_width / settings.picture_height);
+}
+
+function firstLayer() {
+  return layers.length ? layers[0] : null;
+}
+
+/**
+ * Reshape a plaque so its photo opening matches the base layer's pixel aspect.
+ *
+ * ``anchor`` decides which current inner dimension to keep: the longer one on
+ * an automatic fit, or the dimension the user just edited.
+ */
+function applyAutoSize(anchor = 'auto') {
+  if (!settings.auto_size || !isPanel()) return false;
+  const layer = firstLayer();
+  if (!layer || !layer.width || !layer.height) return false;
+
+  const aspect = clamp(layer.width / layer.height, 0.05, 20);
+  const margin = settings.panel_margin;
+  const minInner = Math.max(12, 20 - 2 * margin);
+  const maxInner = Math.max(minInner, 240 - 2 * margin);
+
+  let innerW = settings.panel_width - 2 * margin;
+  let innerH = settings.panel_height - 2 * margin;
+  const anchorWidth = anchor === 'width' || (anchor === 'auto' && innerW >= innerH);
+
+  if (anchorWidth) {
+    innerW = clamp(innerW, minInner, maxInner);
+    innerH = innerW / aspect;
+  } else {
+    innerH = clamp(innerH, minInner, maxInner);
+    innerW = innerH * aspect;
+  }
+
+  if (innerH < minInner) {
+    innerH = minInner;
+    innerW = innerH * aspect;
+  } else if (innerH > maxInner) {
+    innerH = maxInner;
+    innerW = innerH * aspect;
+  }
+  if (innerW < minInner) {
+    innerW = minInner;
+    innerH = innerW / aspect;
+  } else if (innerW > maxInner) {
+    innerW = maxInner;
+    innerH = innerW / aspect;
+  }
+
+  innerW = clamp(innerW, minInner, maxInner);
+  innerH = clamp(innerH, minInner, maxInner);
+  const nextWidth = round(innerW + 2 * margin, 1);
+  const nextHeight = round(innerH + 2 * margin, 1);
+  const changed =
+    nextWidth !== settings.panel_width || nextHeight !== settings.panel_height;
+  settings.panel_width = nextWidth;
+  settings.panel_height = nextHeight;
+  return changed;
 }
 
 // ---------------------------------------------------------------------------
@@ -320,14 +390,24 @@ function renderControls() {
   renderLayerControls();
 }
 
+function standControls() {
+  const controls = [...STAND_COMMON];
+  if (settings.stand === 'separate') {
+    controls.push(...STAND_SEPARATE);
+    if (isPanel()) controls.push(...STAND_PANEL);
+  }
+  return controls;
+}
+
 function renderBodyControls() {
   const body = settings.body || 'sphere';
   renderDefs('group-body', BODY_CONTROLS[body] || BODY_CONTROLS.sphere, 'setting');
   renderDefs('group-openings', OPENING_CONTROLS[body] || [], 'setting');
   renderDefs('group-photo', PHOTO_CONTROLS, 'setting');
-  renderDefs('group-stand', STAND_CONTROLS, 'setting');
+  renderDefs('group-stand', standControls(), 'setting');
   const standGroup = document.getElementById('group-stand');
   if (standGroup) standGroup.hidden = !settings.stand || settings.stand === 'none';
+  if (els.ornamentToggles) els.ornamentToggles.hidden = !isPanel();
   els.projectionBlock.hidden = isPanel();
   els.openingsBlock.hidden = isPanel();
 }
@@ -439,26 +519,35 @@ function renderSegments() {
   );
 }
 
+function appendToggleRow(host, toggle) {
+  const row = document.createElement('div');
+  row.className = 'toggle-row';
+  const label = document.createElement('span');
+  label.textContent = toggle.label;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'toggle';
+  button.setAttribute('role', 'switch');
+  button.setAttribute('aria-label', toggle.label);
+  button.dataset.toggle = toggle.key;
+  button.addEventListener('click', () => {
+    commitSetting(toggle.key, !settings[toggle.key], true);
+  });
+  row.append(label, button);
+  host.appendChild(row);
+}
+
 function renderToggles() {
   const host = $('#group-toggles');
   host.textContent = '';
-  TOGGLES.forEach((toggle) => {
-    const row = document.createElement('div');
-    row.className = 'toggle-row';
-    const label = document.createElement('span');
-    label.textContent = toggle.label;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'toggle';
-    button.setAttribute('role', 'switch');
-    button.setAttribute('aria-label', toggle.label);
-    button.dataset.toggle = toggle.key;
-    button.addEventListener('click', () => {
-      commitSetting(toggle.key, !settings[toggle.key], true);
-    });
-    row.append(label, button);
-    host.appendChild(row);
-  });
+  TOGGLES.forEach((toggle) => appendToggleRow(host, toggle));
+}
+
+function renderOrnamentToggles() {
+  const host = els.ornamentToggles;
+  if (!host) return;
+  host.textContent = '';
+  appendToggleRow(host, { key: 'auto_size', label: 'Size plaque to photo' });
 }
 
 // ---------------------------------------------------------------------------
@@ -481,6 +570,13 @@ function commitSetting(key, value, refresh = true) {
   if (typeof value === 'number' && !Number.isFinite(value)) return;
   settings[key] = value;
   applyConstraints(key);
+  if (key === 'auto_size') {
+    applyAutoSize('auto');
+  } else if (settings.auto_size && isPanel()) {
+    if (key === 'panel_width') applyAutoSize('width');
+    else if (key === 'panel_height') applyAutoSize('height');
+    else if (key === 'panel_margin') applyAutoSize('auto');
+  }
   if (key === 'stand') renderBodyControls();
   if (refresh) refreshControls();
   else document.querySelectorAll('.control').forEach((control) => control._sync?.());
@@ -494,6 +590,7 @@ function commitSetting(key, value, refresh = true) {
 function selectBody(body) {
   if (settings.body === body) return;
   settings.body = body;
+  if (settings.auto_size && isPanel()) applyAutoSize('auto');
   renderBodyControls();
   refreshControls();
   layoutMapEditor();
@@ -555,6 +652,11 @@ function addLayer(meta, isFirst) {
   };
   layers.push(layer);
   selectedLayerId = layer.uid;
+  if (isFirst && settings.auto_size && isPanel()) {
+    applyAutoSize('auto');
+    refreshControls();
+    layoutMapEditor();
+  }
   renderLayerList();
   renderLayerControls();
   updatePhotoTag();
@@ -665,6 +767,11 @@ function removeLayer(uid) {
   layers.splice(index, 1);
   if (selectedLayerId === uid) {
     selectedLayerId = layers[Math.min(index, layers.length - 1)]?.uid || null;
+  }
+  if (settings.auto_size && isPanel() && layers.length) {
+    applyAutoSize('auto');
+    refreshControls();
+    layoutMapEditor();
   }
   renderLayerList();
   renderLayerControls();
@@ -1135,6 +1242,7 @@ function applyPreset() {
   if (!preset) return;
   Object.assign(settings, preset.settings);
   applyConstraints('');
+  applyAutoSize('auto');
   renderBodyControls();
   refreshControls();
   layoutMapEditor();
@@ -1168,6 +1276,7 @@ async function loadSettingsFile(file) {
     if (!Object.keys(patch).length) throw new Error('No LithoOrb settings found in that file');
     Object.assign(settings, patch);
     applyConstraints('');
+    applyAutoSize('auto');
     renderBodyControls();
     refreshControls();
     layoutMapEditor();
@@ -1256,6 +1365,7 @@ function wireEvents() {
   els.applyPreset.addEventListener('click', applyPreset);
   els.resetBtn.addEventListener('click', () => {
     settings = structuredClone(defaults);
+    applyAutoSize('auto');
     renderBodyControls();
     refreshControls();
     layoutMapEditor();
@@ -1287,6 +1397,7 @@ function wireEvents() {
 async function boot() {
   renderSegments();
   renderToggles();
+  renderOrnamentToggles();
   wireEvents();
 
   viewer = new OrnamentViewer(els.viewerHost);

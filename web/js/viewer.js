@@ -134,9 +134,25 @@ export class OrnamentViewer {
   _seatDepth() {
     const s = this.settings;
     if (!s) return 0;
-    if (s.body === 'flat' || s.body === 'curved') return 1.2;
+    if (s.body === 'flat' || s.body === 'curved') {
+      const seat = s.stand_pocket_depth > 0 ? s.stand_pocket_depth : 1.2;
+      return Math.max(0, Math.min(seat, s.stand_height - 1.0));
+    }
     if (s.bottom_collar <= 0) return 0;
     return Math.max(0, Math.min(s.bottom_collar, s.stand_height - 1.5));
+  }
+
+  _standChamfer(top, bottom, hole, innerTop, integrated) {
+    const s = this.settings;
+    let chamfer = s.stand_chamfer || 0;
+    if (chamfer <= 0) return 0;
+    let limit = 0.3 * s.stand_height;
+    if (!integrated) {
+      limit = Math.min(limit, 0.4 * Math.max(0, top - innerTop));
+    }
+    limit = Math.min(limit, 0.4 * Math.max(0, bottom - hole));
+    chamfer = Math.min(chamfer, limit);
+    return chamfer >= 0.05 ? chamfer : 0;
   }
 
   _dimensions() {
@@ -249,15 +265,15 @@ export class OrnamentViewer {
     const R = s.diameter / 2;
     const hole = s.bottom_hole / 2;
     const collar = hole + s.collar_wall;
-    const bottom = (top) => top + s.stand_margin * 0.35;
+    const flare = s.stand_flare || 0;
     if (integrated) {
       const top = this._revolutionContact() + Math.max(s.stand_margin, 2);
-      return { hole, socket: top, top, bottom: bottom(top) };
+      return { hole, socket: top, top, bottom: top + flare };
     }
     const socket = collar + s.stand_clearance;
     const contact = s.body === 'dome' ? R : socket;
     const top = Math.max(contact + s.stand_margin, socket + 1.2);
-    return { hole, socket, top, bottom: bottom(top) };
+    return { hole, socket, top, bottom: top + flare };
   }
 
   _buildRevolutionStand(integrated) {
@@ -268,25 +284,42 @@ export class OrnamentViewer {
     const zBottom = this._bodyBottom();
     const zTop = integrated ? zBottom : zBottom + seat;
     const zBase = zTop - H;
+    const innerTop = integrated ? top : seat > 0 ? socket : hole;
+    const chamfer = this._standChamfer(top, bottom, hole, innerTop, integrated);
 
-    const tube = (r0, r1, h, z) => {
-      if (h < 1e-4) return;
-      const geo = new THREE.CylinderGeometry(r0, r1, h, 96, 1, true);
+    const frustum = (rTop, rBottom, zt, zb) => {
+      const height = zt - zb;
+      if (height < 1e-4) return;
+      const geo = new THREE.CylinderGeometry(
+        Math.max(0.01, rTop),
+        Math.max(0.01, rBottom),
+        height,
+        96,
+        1,
+        true
+      );
       const mesh = this._addStandMesh(geo);
       mesh.rotation.x = Math.PI / 2;
-      mesh.position.z = z;
+      mesh.position.z = (zt + zb) / 2;
     };
 
-    tube(top, bottom, H, (zTop + zBase) / 2);
-
     if (!integrated) {
+      const topEdge = Math.max(0.01, top - chamfer);
+      if (chamfer > 0) {
+        frustum(top - chamfer, top, zTop, zTop - chamfer);
+        frustum(top, bottom, zTop - chamfer, zBase + chamfer);
+        frustum(bottom, bottom - chamfer, zBase + chamfer, zBase);
+      } else {
+        frustum(top, bottom, zTop, zBase);
+      }
+
       // Exposed top face and the locating recess.
-      const topFace = new THREE.RingGeometry(Math.max(0.01, socket), top, 96);
+      const topFace = new THREE.RingGeometry(Math.max(0.01, socket), topEdge, 96);
       this._addStandMesh(topFace, zTop);
-      tube(socket, socket, seat, zTop - seat / 2);
+      frustum(socket, socket, zTop, zTop - seat);
       const floor = new THREE.RingGeometry(Math.max(0.01, hole), socket, 96);
       this._addStandMesh(floor, zTop - seat);
-      tube(hole, hole, H - seat, zBase + (H - seat) / 2);
+      frustum(hole, hole, zTop - seat, zBase);
     } else {
       // The fused skirt meets the body's bottom rim.  A dome without a bottom
       // collar meets at its wide base; otherwise it meets at the small collar.
@@ -296,10 +329,20 @@ export class OrnamentViewer {
         96
       );
       this._addStandMesh(shoulder, zTop);
-      tube(hole, hole, H, (zTop + zBase) / 2);
+      if (chamfer > 0) {
+        frustum(top, bottom, zTop, zBase + chamfer);
+        frustum(bottom, bottom - chamfer, zBase + chamfer, zBase);
+      } else {
+        frustum(top, bottom, zTop, zBase);
+      }
+      frustum(hole, hole, zTop, zBase);
     }
 
-    const baseRing = new THREE.RingGeometry(Math.max(0.01, hole), bottom, 96);
+    const baseRing = new THREE.RingGeometry(
+      Math.max(0.01, hole),
+      Math.max(0.01, bottom - chamfer),
+      96
+    );
     const base = this._addStandMesh(baseRing, zBase);
     base.rotation.x = Math.PI;
   }
@@ -353,15 +396,26 @@ export class OrnamentViewer {
     };
   }
 
+  _panelPlinthChamfer() {
+    const s = this.settings;
+    let chamfer = s.stand_chamfer || 0;
+    if (chamfer <= 0) return 0;
+    const halfX = s.panel_width / 2 + s.max_thickness;
+    const halfY = Math.max(s.foot_depth / 2, s.max_thickness / 2);
+    const baseX = halfX + (s.stand_flare || 0);
+    const baseY = halfY + (s.stand_flare || 0);
+    chamfer = Math.min(chamfer, 0.3 * s.stand_height, 0.4 * Math.min(baseX, baseY));
+    return chamfer >= 0.05 ? chamfer : 0;
+  }
+
   _panelPlinthGeometry(nU = 96) {
-    // Extrude the plaque's bottom cross-section straight down so the fused
-    // plinth matches the body's real footprint (a curved prism for the
-    // curved plaque, a rectangle for the flat one).
+    // Extrude the plaque's bottom cross-section down so the fused plinth
+    // matches the body's real footprint, flaring slightly toward the bed.
     const s = this.settings;
     const W = s.panel_width;
     const thickness = Math.max(0.6, s.base_thickness);
     const curve = s.body === 'curved' ? Math.max(0, s.curve_depth) : 0;
-    const flare = s.base_height > 0 ? s.foot_depth : 0;
+    const footFlare = s.base_height > 0 ? s.foot_depth : 0;
     const H = s.stand_height;
     let radius = 0;
     let halfAngle = 0;
@@ -390,28 +444,137 @@ export class OrnamentViewer {
         ny = -1;
       }
       front.push([px + nx * thickness, py + ny * thickness]);
-      back.push([px - nx * flare, py - ny * flare]);
+      back.push([px - nx * footFlare, py - ny * footFlare]);
+    }
+
+    const xs = [];
+    const ys = [];
+    for (const p of front.concat(back)) {
+      xs.push(p[0]);
+      ys.push(p[1]);
+    }
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    const halfX = Math.max(1e-6, (Math.max(...xs) - Math.min(...xs)) / 2);
+    const halfY = Math.max(1e-6, (Math.max(...ys) - Math.min(...ys)) / 2);
+    const flare = s.stand_flare || 0;
+    const baseX = halfX + flare;
+    const baseY = halfY + flare;
+    const chamfer = Math.min(
+      this._panelPlinthChamfer(),
+      0.4 * Math.min(baseX, baseY)
+    );
+
+    const scale = (points, targetX, targetY, z) =>
+      points.map((p) => [
+        cx + ((p[0] - cx) * targetX) / halfX,
+        cy + ((p[1] - cy) * targetY) / halfY,
+        z,
+      ]);
+
+    const rings = [{ front: scale(front, halfX, halfY, 0), back: scale(back, halfX, halfY, 0) }];
+    if (chamfer > 0) {
+      rings.push({
+        front: scale(front, baseX, baseY, -H + chamfer),
+        back: scale(back, baseX, baseY, -H + chamfer),
+      });
+      rings.push({
+        front: scale(front, baseX - chamfer, baseY - chamfer, -H),
+        back: scale(back, baseX - chamfer, baseY - chamfer, -H),
+      });
+    } else {
+      rings.push({
+        front: scale(front, baseX, baseY, -H),
+        back: scale(back, baseX, baseY, -H),
+      });
     }
 
     const positions = [];
-    for (const z of [0, -H]) {
-      for (const p of front) positions.push(p[0], p[1], z);
-      for (const p of back) positions.push(p[0], p[1], z);
+    for (const ring of rings) {
+      for (const p of ring.front) positions.push(p[0], p[1], p[2]);
+      for (const p of ring.back) positions.push(p[0], p[1], p[2]);
     }
-    const count = 2 * (nU + 1);
-    const f = (i) => i;
-    const b = (i) => nU + 1 + i;
+    const stride = 2 * (nU + 1);
+    const f = (ring, i) => ring * stride + i;
+    const b = (ring, i) => ring * stride + (nU + 1) + i;
     const indices = [];
     const quad = (a, c, d, e) => {
       indices.push(a, c, d, a, d, e);
     };
-    for (let i = 0; i < nU; i++) {
-      quad(f(i), f(i + 1), count + f(i + 1), count + f(i));
-      quad(b(i), count + b(i), count + b(i + 1), b(i + 1));
-      quad(count + f(i), count + b(i), count + b(i + 1), count + f(i + 1));
+    for (let r = 0; r < rings.length - 1; r++) {
+      for (let i = 0; i < nU; i++) {
+        quad(f(r, i), f(r, i + 1), f(r + 1, i + 1), f(r + 1, i));
+        quad(b(r, i), b(r + 1, i), b(r + 1, i + 1), b(r, i + 1));
+      }
+      quad(f(r, 0), b(r, 0), b(r + 1, 0), f(r + 1, 0));
+      quad(f(r, nU), f(r + 1, nU), b(r + 1, nU), b(r, nU));
     }
-    quad(f(0), count + f(0), count + b(0), b(0));
-    quad(f(nU), b(nU), count + b(nU), count + f(nU));
+    const last = rings.length - 1;
+    for (let i = 0; i < nU; i++) {
+      quad(f(last, i), b(last, i), b(last, i + 1), f(last, i + 1));
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    const flat = geo.toNonIndexed();
+    flat.computeVertexNormals();
+    return flat;
+  }
+
+  _panelStandGeometry(outerW, outerD, H, pocketW, pocketD, seat, flare, chamfer, cx, cy) {
+    const bottomW = outerW + 2 * flare;
+    const bottomD = outerD + 2 * flare;
+    const positions = [];
+    const indices = [];
+    const addRect = (w, d, z) => {
+      const start = positions.length / 3;
+      const hw = w / 2;
+      const hd = d / 2;
+      positions.push(
+        cx - hw, cy - hd, z,
+        cx + hw, cy - hd, z,
+        cx + hw, cy + hd, z,
+        cx - hw, cy + hd, z
+      );
+      return [start, start + 1, start + 2, start + 3];
+    };
+    const quad = (a, b, c, d) => {
+      indices.push(a, b, c, a, c, d);
+    };
+    const band = (a, b) => {
+      for (let j = 0; j < 4; j++) {
+        const j2 = (j + 1) % 4;
+        quad(a[j], a[j2], b[j2], b[j]);
+      }
+    };
+
+    let bottomFace;
+    let topFace;
+    if (chamfer > 0) {
+      bottomFace = addRect(bottomW - 2 * chamfer, bottomD - 2 * chamfer, 0);
+      const bottomOuter = addRect(bottomW, bottomD, chamfer);
+      const topOuter = addRect(outerW, outerD, H - chamfer);
+      topFace = addRect(outerW - 2 * chamfer, outerD - 2 * chamfer, H);
+      band(bottomFace, bottomOuter);
+      band(bottomOuter, topOuter);
+      band(topOuter, topFace);
+    } else {
+      bottomFace = addRect(bottomW, bottomD, 0);
+      topFace = addRect(outerW, outerD, H);
+      band(bottomFace, topFace);
+    }
+    quad(bottomFace[0], bottomFace[3], bottomFace[2], bottomFace[1]);
+
+    if (seat > 0) {
+      const pocketTop = addRect(pocketW, pocketD, H);
+      const pocketFloor = addRect(pocketW, pocketD, H - seat);
+      band(topFace, pocketTop);
+      band(pocketFloor, pocketTop);
+      quad(pocketFloor[0], pocketFloor[1], pocketFloor[2], pocketFloor[3]);
+    } else {
+      quad(topFace[0], topFace[1], topFace[2], topFace[3]);
+    }
 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -425,7 +588,6 @@ export class OrnamentViewer {
     const s = this.settings;
     const fp = this._panelFootprint();
     const H = s.stand_height;
-    const seat = integrated ? 0 : 1.2;
 
     if (integrated) {
       this._addStandMesh(this._panelPlinthGeometry());
@@ -435,24 +597,44 @@ export class OrnamentViewer {
     const clearance = s.stand_clearance;
     const pocketW = fp.width + 2 * clearance;
     const pocketD = fp.depth + 2 * clearance;
-    const outerW = Math.max(pocketW + 2 * s.stand_margin, pocketW + 3);
-    const outerD = Math.max(pocketD + 2 * s.stand_margin, pocketD + 3);
-    const baseH = H - seat;
-    const rimX = (outerW - pocketW) / 2;
-    const rimY = (outerD - pocketD) / 2;
+    const autoW = pocketW + 2 * s.stand_margin;
+    const autoD = pocketD + 2 * s.stand_margin;
+    const outerW = Math.max(
+      s.stand_plinth_width > 0 ? s.stand_plinth_width : autoW,
+      pocketW + 3
+    );
+    const outerD = Math.max(
+      s.stand_plinth_depth > 0 ? s.stand_plinth_depth : autoD,
+      pocketD + 3
+    );
+    const seat = this._seatDepth();
+    const flare = s.stand_flare || 0;
+    let chamfer = s.stand_chamfer || 0;
+    if (chamfer > 0) {
+      chamfer = Math.min(
+        chamfer,
+        0.6 * ((outerW - pocketW) / 2),
+        0.6 * ((outerD - pocketD) / 2),
+        0.3 * H,
+        0.4 * (outerW + 2 * flare),
+        0.4 * (outerD + 2 * flare)
+      );
+      if (chamfer < 0.05) chamfer = 0;
+    }
 
-    const addBox = (w, d, h, x, y, z) => {
-      const geo = new THREE.BoxGeometry(Math.max(0.1, w), Math.max(0.1, d), Math.max(0.1, h));
-      const mesh = this._addStandMesh(geo);
-      mesh.position.set(fp.cx + x, fp.cy + y, z);
-    };
-
-    // Solid slab below the pocket, then a four-sided rim around the pocket.
-    addBox(outerW, outerD, baseH, 0, 0, -baseH / 2);
-    addBox(outerW, rimY, seat, 0, -(pocketD / 2 + rimY / 2), seat / 2);
-    addBox(outerW, rimY, seat, 0, pocketD / 2 + rimY / 2, seat / 2);
-    addBox(rimX, pocketD, seat, -(pocketW / 2 + rimX / 2), 0, seat / 2);
-    addBox(rimX, pocketD, seat, pocketW / 2 + rimX / 2, 0, seat / 2);
+    const geo = this._panelStandGeometry(
+      outerW,
+      outerD,
+      H,
+      pocketW,
+      pocketD,
+      seat,
+      flare,
+      chamfer,
+      fp.cx,
+      fp.cy
+    );
+    this._addStandMesh(geo);
   }
 
   _buildSphere() {

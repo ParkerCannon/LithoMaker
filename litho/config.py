@@ -42,12 +42,43 @@ class Settings(BaseModel):
 
     # --- Body selection ------------------------------------------------
     body: Body = "sphere"
+    auto_size: bool = False
 
     # --- Display stand -------------------------------------------------
     stand: Stand = "none"
     stand_height: float = Field(8.0, ge=2.0, le=40.0, description="Height of the display stand")
     stand_margin: float = Field(6.0, ge=1.0, le=40.0, description="Extra base around the ornament footprint")
     stand_clearance: float = Field(0.4, ge=0.0, le=2.0, description="Fit gap between ornament and stand")
+    stand_flare: float = Field(
+        2.0,
+        ge=0.0,
+        le=30.0,
+        description="How much wider the base is than the top of the pedestal",
+    )
+    stand_plinth_width: float = Field(
+        0.0,
+        ge=0.0,
+        le=400.0,
+        description="Explicit plinth width; 0 fits the plaque automatically",
+    )
+    stand_plinth_depth: float = Field(
+        0.0,
+        ge=0.0,
+        le=400.0,
+        description="Explicit plinth depth; 0 fits the plaque automatically",
+    )
+    stand_pocket_depth: float = Field(
+        0.0,
+        ge=0.0,
+        le=30.0,
+        description="Pocket depth for plaques; 0 uses the default shallow seat",
+    )
+    stand_chamfer: float = Field(
+        0.0,
+        ge=0.0,
+        le=12.0,
+        description="Chamfer on the top and bottom edges of the stand",
+    )
 
     # --- Wall / relief ---------------------------------------------------
     diameter: float = Field(60.0, ge=25.0, le=200.0, description="Sphere or dome base diameter")
@@ -139,6 +170,11 @@ class Settings(BaseModel):
                 raise ValueError("foot depth is too shallow for a stable plaque")
             if self.curve_depth > self.panel_width * 1.5:
                 raise ValueError("curve depth is too large for this panel width")
+
+        if self.stand_pocket_depth > 0.0 and self.stand_pocket_depth >= self.stand_height:
+            raise ValueError("pocket depth must be smaller than the stand height")
+        if self.stand_chamfer >= self.stand_height:
+            raise ValueError("stand chamfer must be smaller than the stand height")
         return self
 
     # -- Derived geometry helpers --------------------------------------
@@ -162,11 +198,13 @@ class Settings(BaseModel):
     def stand_seat_depth(self) -> float:
         """How deep the ornament sits into a separate stand.
 
-        Plaques drop into a shallow locating pocket.  Sphere and dome bodies
-        drop in by their bottom collar, but always leave a solid floor.
+        Plaques drop into a shallow locating pocket, whose depth can be
+        overridden with ``stand_pocket_depth``.  Sphere and dome bodies drop
+        in by their bottom collar, but always leave a solid floor.
         """
         if self.is_panel:
-            return 1.2
+            seat = self.stand_pocket_depth if self.stand_pocket_depth > 0.0 else 1.2
+            return max(0.0, min(seat, self.stand_height - 1.0))
         if self.bottom_collar <= 0.0:
             return 0.0
         return max(0.0, min(self.bottom_collar, self.stand_height - 1.5))

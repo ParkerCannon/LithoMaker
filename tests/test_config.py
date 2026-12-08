@@ -164,3 +164,44 @@ def test_assembled_height_accounts_for_the_stand():
 def test_rejects_unknown_stand_mode():
     with pytest.raises(ValidationError):
         Settings(stand="floating")
+
+
+def test_auto_size_and_stand_tuning_defaults():
+    s = Settings()
+    assert s.auto_size is False
+    assert s.stand_flare == pytest.approx(2.0)
+    assert s.stand_plinth_width == 0.0
+    assert s.stand_plinth_depth == 0.0
+    assert s.stand_pocket_depth == 0.0
+    assert s.stand_chamfer == 0.0
+
+
+def test_panel_pocket_depth_overrides_the_seat():
+    s = Settings(body="flat", stand="separate", stand_height=10.0, stand_pocket_depth=4.0)
+    assert s.stand_seat_depth == pytest.approx(4.0)
+    # Never eat through the stand floor.
+    clamped = Settings(
+        body="flat", stand="separate", stand_height=10.0, stand_pocket_depth=9.9
+    )
+    assert clamped.stand_seat_depth == pytest.approx(9.0)
+
+
+def test_round_stand_ignores_the_pocket_override():
+    s = Settings(
+        body="sphere",
+        stand="separate",
+        stand_height=10.0,
+        bottom_collar=3.0,
+        stand_pocket_depth=5.0,
+    )
+    assert s.stand_seat_depth == pytest.approx(3.0)
+
+
+def test_rejects_pocket_deeper_than_the_stand():
+    with pytest.raises(ValidationError):
+        Settings(body="flat", stand="separate", stand_height=8.0, stand_pocket_depth=8.0)
+
+
+def test_rejects_chamfer_taller_than_the_stand():
+    with pytest.raises(ValidationError):
+        Settings(stand="separate", stand_height=4.0, stand_chamfer=4.0)

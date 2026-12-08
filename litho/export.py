@@ -23,9 +23,23 @@ def stand_notes(settings: Settings) -> list[str]:
         f"Stand height:        {settings.stand_height:.1f} mm",
         f"Stand margin:        {settings.stand_margin:.1f} mm",
         f"Fit clearance:       {settings.stand_clearance:.1f} mm",
+        f"Pedestal flare:      {settings.stand_flare:.1f} mm",
+        f"Edge chamfer:        {settings.stand_chamfer:.1f} mm",
         f"Seat depth:          {settings.stand_seat_depth:.1f} mm",
-        "",
     ]
+    if settings.stand == "separate" and settings.is_panel:
+        width = (
+            f"{settings.stand_plinth_width:.1f} mm"
+            if settings.stand_plinth_width > 0.0
+            else "auto"
+        )
+        depth = (
+            f"{settings.stand_plinth_depth:.1f} mm"
+            if settings.stand_plinth_depth > 0.0
+            else "auto"
+        )
+        lines.append(f"Plinth footprint:    {width} x {depth}")
+    lines.append("")
     if settings.is_panel:
         lines += [
             "The stand is a rectangular plinth with a locating pocket sized to",

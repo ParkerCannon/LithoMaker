@@ -160,3 +160,18 @@ def test_print_notes_describe_each_stand_mode():
     assert "Assembled height:" in integrated
 
     assert "Stand\n" not in print_notes(Settings(stand="none"))
+
+
+def test_stand_notes_describe_tuning():
+    settings = plaque_settings().model_copy(
+        update={
+            "stand": "separate",
+            "stand_flare": 3.0,
+            "stand_chamfer": 1.5,
+            "stand_plinth_width": 60.0,
+        }
+    )
+    notes = print_notes(settings)
+    assert "Pedestal flare:      3.0 mm" in notes
+    assert "Edge chamfer:        1.5 mm" in notes
+    assert "Plinth footprint:    60.0 mm x auto" in notes

@@ -184,3 +184,92 @@ def test_stand_is_none_when_not_requested():
     assert build_stand(body_settings("sphere")) is None
     integrated = body_settings("sphere").model_copy(update={"stand": "integrated"})
     assert build_stand(integrated) is None
+
+
+@pytest.mark.parametrize("body", ["sphere", "dome", "flat", "curved"])
+@pytest.mark.parametrize(
+    "tuning",
+    [
+        {"stand_flare": 0.0, "stand_chamfer": 0.0},
+        {"stand_flare": 4.0, "stand_chamfer": 1.0},
+        {"stand_flare": 8.0, "stand_chamfer": 2.5},
+    ],
+)
+def test_separate_stand_tuning_stays_watertight(body, tuning):
+    settings = body_settings(body).model_copy(
+        update={"stand": "separate", "stand_height": 14.0, **tuning}
+    )
+    stand = build_stand(settings)
+    report = mesh_report(stand)
+    assert report["open_edges"] == 0
+    assert report["nonmanifold_edges"] == 0
+    assert report["volume_mm3"] > 0
+
+
+@pytest.mark.parametrize("body", ["sphere", "dome", "flat", "curved"])
+def test_integrated_stand_chamfer_matches_analytic_counts(body):
+    settings = body_settings(body).model_copy(
+        update={
+            "stand": "integrated",
+            "stand_height": 14.0,
+            "stand_flare": 3.0,
+            "stand_chamfer": 2.0,
+        }
+    )
+    counts = mesh_counts(settings)
+    mesh = build_mesh(settings, make_map(settings))
+    assert counts["triangles"] == mesh.triangle_count
+    assert counts["vertices"] == mesh.vertex_count
+    report = mesh_report(mesh)
+    assert report["open_edges"] == 0
+    assert report["nonmanifold_edges"] == 0
+
+
+@pytest.mark.parametrize("body", ["sphere", "dome", "flat", "curved"])
+def test_flare_widens_the_stand_base(body):
+    narrow = body_settings(body).model_copy(
+        update={"stand": "separate", "stand_flare": 0.0}
+    )
+    wide = body_settings(body).model_copy(
+        update={"stand": "separate", "stand_flare": 6.0}
+    )
+    narrow_mesh = build_stand(narrow)
+    wide_mesh = build_stand(wide)
+    narrow_w = narrow_mesh.positions[:, 0].max() - narrow_mesh.positions[:, 0].min()
+    wide_w = wide_mesh.positions[:, 0].max() - wide_mesh.positions[:, 0].min()
+    assert wide_w == pytest.approx(narrow_w + 2.0 * 6.0)
+
+
+def test_explicit_plinth_is_respected_but_keeps_a_wall():
+    small = body_settings("flat").model_copy(
+        update={
+            "stand": "separate",
+            "stand_plinth_width": 1.0,
+            "stand_plinth_depth": 1.0,
+            "stand_flare": 0.0,
+        }
+    )
+    large = body_settings("flat").model_copy(
+        update={
+            "stand": "separate",
+            "stand_plinth_width": 80.0,
+            "stand_plinth_depth": 60.0,
+            "stand_flare": 0.0,
+        }
+    )
+    small_mesh = build_stand(small)
+    large_mesh = build_stand(large)
+    # A tiny request is widened past the pocket instead of collapsing the wall.
+    assert small_mesh.positions[:, 0].max() - small_mesh.positions[:, 0].min() > 1.0
+    assert large_mesh.positions[:, 0].max() - large_mesh.positions[:, 0].min() == pytest.approx(80.0)
+    assert large_mesh.positions[:, 1].max() - large_mesh.positions[:, 1].min() == pytest.approx(60.0)
+
+
+def test_deeper_pocket_removes_material():
+    shallow = body_settings("flat").model_copy(
+        update={"stand": "separate", "stand_height": 12.0, "stand_pocket_depth": 0.0}
+    )
+    deep = body_settings("flat").model_copy(
+        update={"stand": "separate", "stand_height": 12.0, "stand_pocket_depth": 6.0}
+    )
+    assert build_stand(deep).volume() < build_stand(shallow).volume()

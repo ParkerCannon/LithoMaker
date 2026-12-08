@@ -197,6 +197,11 @@ def _stats(settings: Settings) -> dict:
         "has_stand": settings.has_stand,
         "stand_height": settings.stand_height,
         "stand_seat_depth": round(settings.stand_seat_depth, 2),
+        "stand_flare": settings.stand_flare,
+        "stand_chamfer": settings.stand_chamfer,
+        "stand_plinth_width": settings.stand_plinth_width,
+        "stand_plinth_depth": settings.stand_plinth_depth,
+        "stand_pocket_depth": settings.stand_pocket_depth,
     }
 
 
@@ -252,6 +257,19 @@ def _warnings(settings: Settings) -> list[str]:
         if settings.is_panel:
             if settings.stand_margin < 3.0:
                 notes.append("The stand lip is narrow; increase stand margin for a sturdier plinth.")
+            if settings.stand == "separate":
+                min_w = settings.panel_width + 2.0 * settings.stand_clearance + 3.0
+                if 0.0 < settings.stand_plinth_width < min_w:
+                    notes.append(
+                        "The explicit plinth width is smaller than the plaque pocket; "
+                        "it will be widened to keep a printable wall."
+                    )
+                min_d = settings.foot_depth + 2.0 * settings.stand_clearance + 3.0
+                if 0.0 < settings.stand_plinth_depth < min_d:
+                    notes.append(
+                        "The explicit plinth depth is smaller than the plaque pocket; "
+                        "it will be widened to keep a printable wall."
+                    )
         elif settings.stand_seat_depth <= 0.0:
             notes.append(
                 "This ornament has no bottom collar, so its stand is a flat platform without a locating recess."

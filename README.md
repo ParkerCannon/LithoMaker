@@ -14,7 +14,8 @@ LithoOrb is a small web app that runs on your own computer. Pick one or more pho
 - **One-piece, watertight geometry** with a flat print bed contact surface.
 - **Sphere and dome** have a bottom light opening, optional top opening, and printable collars.
 - **Standing plaques** use a flared foot so they stay upright without supports.
-- **Optional display stand for every body** — a separate part or fused into the ornament, shaped as a round cradle for spheres/domes or a low plinth for plaques.
+- **Auto-size a plaque to the photo** — one toggle reshapes the face so its opening matches the first photo's aspect ratio, letting Contain fill it edge to edge.
+- **Optional display stand for every body** — a separate part or fused into the ornament, shaped as a round cradle for spheres/domes or a low plinth for plaques, with adjustable flare, edge chamfer and (for plaques) plinth size and pocket depth.
 - **Three photo placements** for sphere and dome — front only, front + back, or a full 360° wrap.
 - **Azimuthal-equidistant projection** for front and front + back modes, so the photo keeps its proportions instead of stretching at the edges.
 - **Fine control** over dimensions, wall thickness, openings, photo size, tone, mesh detail, and print hints.
@@ -54,9 +55,9 @@ Then open <http://127.0.0.1:8765>.
 1. **Add your photos** to the Photos card. JPG, PNG and WEBP up to 30 MB work; EXIF rotation is honoured. Drop several files at once or add more later.
 2. **Choose a body** — Sphere, Dome, Plaque or Curved — in the Ornament card.
 3. **Arrange the layers.** Select a layer in the list or on the photo map, then set its position, scale, rotation, fit and opacity. Later layers paint over earlier ones; use the arrow buttons to reorder the stack.
-4. **Fit the photo** with Contain, Cover or Stretch. On spheres and domes, also choose a placement and photo width/height. The Photo map tab shows exactly what will be embossed.
+4. **Fit the photo** with Contain, Cover or Stretch. On spheres and domes, also choose a placement and photo width/height. For plaques, tick **Size plaque to photo** to reshape the face to the first layer's aspect ratio. The Photo map tab shows exactly what will be embossed.
 5. **Tune the ornament** — dimensions, walls, openings or plaque foot. Applying a hardware preset is a good starting point for sphere and dome bodies.
-6. **Add a stand** if you want one: choose Separate or Integrated in the Display stand control, then adjust its height, lip and fit clearance.
+6. **Add a stand** if you want one: choose Separate or Integrated in the Display stand control, then adjust its height, lip, pedestal flare and edge chamfer. Separate plaque stands also expose plinth width/depth and pocket depth.
 7. **Check the 3D relief and the Backlit tab**, then press **Export ZIP**.
 8. Slice `ornament.stl` (and `stand.stl` if you chose a separate stand), print, and hold it up to a light.
 
@@ -74,6 +75,8 @@ Settings can be saved to and loaded from JSON with the **Save** and **Load** but
 Sphere and dome share the opening, collar and projection controls. Plaques replace those with width, face height, border, foot height, and foot depth; the curved variant adds a curve-depth control.
 
 Defaults: 60 mm sphere; 60 mm × 52 mm dome; 80 mm wide plaque with a 100 mm face on a 14 mm foot (114 mm overall, 28 mm deep); curved plaque with a 16 mm curve. Walls default to 0.8 mm at white, 2.8 mm at black and 2.2 mm outside the photo.
+
+Plaques can size themselves to the photo. Turn on **Size plaque to photo** and the face is reshaped so the photo opening matches the first (base) layer's pixel aspect ratio; with Contain the image then fills the opening without bars. Turning it on keeps the longer current inner side, and editing the plaque width or face height afterwards keeps the dimension you just changed. Stacked photos still use the first layer to drive the ratio. Spheres and domes keep their preset shapes.
 
 ## Display stands
 
@@ -93,13 +96,19 @@ Choose the mode in **Display stand**:
 
 Stand controls:
 
-| Control | Default | What it does |
-| --- | --- | --- |
-| **Stand height** | 8.0 mm | Total height of the pedestal or plinth. |
-| **Stand lip** | 6.0 mm | Extra material around the ornament footprint for stability. |
-| **Fit clearance** | 0.4 mm | Gap between the ornament and a separate stand's locating recess. |
+| Control | Default | Applies to | What it does |
+| --- | --- | --- | --- |
+| **Stand height** | 8.0 mm | all | Total height of the pedestal or plinth. |
+| **Stand lip** | 6.0 mm | all | Extra material around the ornament footprint for stability. |
+| **Pedestal flare** | 2.0 mm | all | How much wider the base is than the top, for a stable taper. |
+| **Edge chamfer** | 0 mm | all | Bevels the top and bottom edges so they are less sharp. 0 keeps square edges; the value is clamped to keep every face solid. |
+| **Fit clearance** | 0.4 mm | separate | Gap between the ornament and a separate stand's locating recess. |
+| **Plinth width / depth** | 0 = auto | separate plaque | Overrides the rectangular plinth footprint. Values are clamped to leave a printable wall around the pocket. |
+| **Pocket depth** | 0 = auto | separate plaque | How deep the plaque sits in the pocket. 0 uses a shallow 1.2 mm seat; deeper values are capped to leave a solid floor. |
 
-The ornament sits in a separate stand by its bottom collar (up to 3 mm deep on the default sphere) or by 1.2 mm for a plaque pocket. `settings.txt` records the seat depth and the assembled height.
+The ornament sits in a separate stand by its bottom collar (up to 3 mm deep on the default sphere) or by 1.2 mm for a plaque pocket. `settings.txt` records the seat depth, the plinth footprint and the assembled height.
+
+For a separate plaque stand the plinth is sized automatically from the plaque foot plus the stand lip. Leave **Plinth width / depth** at 0 to keep that automatic fit, or enter explicit dimensions. **Pocket depth** only changes plaque stands; round stands keep using the collar-derived seat so the light opening stays clear.
 
 ## Photo layers
 
@@ -141,9 +150,11 @@ Plaques do not use angular placement: their photo map covers the full rectangula
 | Ornament | Body | Sphere, dome, flat plaque, or curved plaque. |
 | Ornament | Diameter / dome height | Size of sphere or dome. |
 | Ornament | Plaque width, face height, border, foot height, foot depth | Size and stability of a standing plaque. |
+| Ornament | Size plaque to photo | Reshapes a plaque opening to the first layer's aspect ratio (plaques only). |
 | Ornament | Curve depth | How far the curved plaque bows forward. |
 | Ornament | Display stand | None, a separate part, or fused into the ornament. |
-| Ornament | Stand height / lip / clearance | Size of the pedestal and the fit around the ornament. |
+| Ornament | Stand height / lip / flare / chamfer | Size and edge shape of the pedestal or plinth. |
+| Ornament | Plinth width / depth, pocket depth | Separate plaque stand footprint and seat depth (0 = auto). |
 | Ornament | Wall at white / black | Thinnest and thickest parts of the photo relief. |
 | Ornament | Base wall | Thickness outside the photo. |
 | Projection | Placement, width, height, roll, feather | Where and how large the photo appears on a sphere or dome. |
@@ -227,7 +238,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-The suite covers settings validation, projection orientation, mirroring and roll, plaque sampling, watertightness for all four bodies, analytic mesh counts, preview texture layouts, multi-layer compositing and opacity, STL headers and sizes, calibration tiles, body-aware ZIP contents and print notes, stand geometry and fit, integrated-stand watertightness and counts, and image tone controls.
+The suite covers settings validation, projection orientation, mirroring and roll, plaque sampling, watertightness for all four bodies, analytic mesh counts, preview texture layouts, multi-layer compositing and opacity, STL headers and sizes, calibration tiles, body-aware ZIP contents and print notes, stand geometry and fit across flare, chamfer, plinth size and pocket depth, integrated-stand watertightness and counts, and image tone controls.
 
 ## Project layout
 
