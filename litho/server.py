@@ -8,6 +8,8 @@ import io
 import logging
 import math
 import re
+import subprocess
+import sys
 from collections import OrderedDict
 from pathlib import Path
 
@@ -371,6 +373,61 @@ def calibration(request: CalibrationRequest) -> Response:
         media_type="model/stl",
         headers={"Content-Disposition": 'attachment; filename="thickness-calibration.stl"'},
     )
+
+
+@app.post("/api/update")
+def update_app() -> dict:
+    """Pull latest git changes and reinstall dependencies.
+
+    This runs in the server process. On success, restart the app to load changes.
+    """
+    if not (ROOT / ".git").exists():
+        raise HTTPException(
+            400,
+            "This folder is not a git repository. Use update.bat, or download the latest release manually.",
+        )
+
+    def run_cmd(cmd: list[str], step: str) -> tuple[bool, str]:
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                timeout=300,
+            )
+        except FileNotFoundError:
+            return False, f"{step}: command not found"
+        except subprocess.TimeoutExpired:
+            return False, f"{step}: timed out after 300s"
+        out = ((proc.stdout or "") + (proc.stderr or "")).strip()
+        if len(out) > 8000:
+            out = out[-8000:]
+        return proc.returncode == 0, out
+
+    ok, out = run_cmd(["git", "pull"], "git pull")
+    if not ok:
+        return {"ok": False, "step": "git pull", "output": out, "message": "git pull failed. Fix conflicts or network issues, then try again."}
+
+    pip_cmd = [sys.executable, "-m", "pip", "install", "-r", "requirements.txt"]
+    ok, out2 = run_cmd(pip_cmd, "pip install")
+    if not ok:
+        return {
+            "ok": False,
+            "step": "pip install",
+            "output": (out + "\n\n" + out2).strip(),
+            "message": "Dependency install failed. Check the output and your Python/pip setup.",
+        }
+
+    combined = (out + "\n\n" + out2).strip()
+    if len(combined) > 8000:
+        combined = combined[-8000:]
+    return {
+        "ok": True,
+        "step": "done",
+        "output": combined,
+        "message": "Updated successfully. Restart LithoOrb (stop and run run.bat) to use the new version.",
+    }
 
 
 @app.get("/api/preset/{name}")

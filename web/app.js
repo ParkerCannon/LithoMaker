@@ -1338,6 +1338,35 @@ async function downloadCalibration() {
   }
 }
 
+async function updateApp() {
+  const btn = $('#btn-update');
+  if (!btn) return;
+  const prev = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Updating…';
+  try {
+    const response = await fetch('/api/update', { method: 'POST' });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.detail || data.message || 'Update failed');
+    }
+    const msg = data.message || 'Update finished.';
+    if (data.ok) {
+      toast(msg, 'ok');
+    } else {
+      toast(msg, 'error');
+    }
+    if (data.output) {
+      console.log('Update output:', data.output);
+    }
+  } catch (error) {
+    toast(error.message || 'Update failed', 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prev;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Wiring
 // ---------------------------------------------------------------------------
@@ -1380,6 +1409,7 @@ function wireEvents() {
     els.settingsInput.value = '';
   });
   $('#btn-calibration').addEventListener('click', downloadCalibration);
+  $('#btn-update').addEventListener('click', updateApp);
   els.exportBtn.addEventListener('click', exportZip);
 
   const resizeObserver = new ResizeObserver(() => {
