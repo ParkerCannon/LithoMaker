@@ -125,7 +125,12 @@ class Settings(BaseModel):
     invert: bool = False
 
     # --- Mesh / print hints --------------------------------------------
-    texel: float = Field(0.5, ge=0.25, le=2.0, description="Approx. mm between mesh points")
+    texel: float = Field(
+        0.5,
+        ge=0.02,
+        le=2.0,
+        description="Maximum mm between mesh points; export refines it to the photo",
+    )
     nozzle: float = Field(0.4, ge=0.2, le=1.2)
     layer_height: float = Field(0.12, ge=0.04, le=0.4)
 
@@ -251,28 +256,28 @@ class Settings(BaseModel):
         """Return (phi_segments, theta_segments) for the spherical mesh."""
         circumference = math.pi * self.diameter
         n_phi = int(round(circumference / self.texel))
-        n_phi = max(96, min(1440, n_phi))
+        n_phi = max(96, min(2400, n_phi))
         n_phi += n_phi % 2  # keep even for tidy symmetry
         n_theta = int(round(math.pi * self.outer_radius / self.texel))
-        n_theta = max(48, min(720, n_theta))
+        n_theta = max(48, min(1600, n_theta))
         return n_phi, n_theta
 
     def dome_counts(self) -> tuple[int, int]:
         """Return (phi_segments, theta_segments) for the dome body."""
         circumference = math.pi * self.diameter
         n_phi = int(round(circumference / self.texel))
-        n_phi = max(96, min(1440, n_phi))
+        n_phi = max(96, min(2400, n_phi))
         n_phi += n_phi % 2
         n_theta = int(round(self.dome_height / self.texel))
-        n_theta = max(32, min(720, n_theta))
+        n_theta = max(32, min(1600, n_theta))
         return n_phi, n_theta
 
     def panel_counts(self) -> tuple[int, int]:
         """Return (column_segments, row_segments) for a plaque body."""
         n_u = int(round(self.panel_width / self.texel))
-        n_u = max(24, min(720, n_u))
+        n_u = max(24, min(2400, n_u))
         n_z = int(round(self.panel_total_height / self.texel))
-        n_z = max(24, min(900, n_z))
+        n_z = max(24, min(2400, n_z))
         return n_u, n_z
 
 

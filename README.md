@@ -164,7 +164,7 @@ Plaques do not use angular placement: their photo map covers the full rectangula
 | Tone | Brightness, contrast, gamma, invert | Adjusts the greyscale used for thickness. |
 | Tone | Invert photo, Mirror photo | Flips the tonal sense or mirrors the sampling direction. |
 | Relief | Outside / inside | Emboss the photo on the outer or inner surface. |
-| Detail & print | Detail spacing | Approximate distance between mesh points. Smaller is smoother and larger. |
+| Detail & print | Max detail spacing | Upper bound on the distance between mesh points. Exports refine it automatically to the photo's effective pixel pitch, then cap the STL size. |
 | Detail & print | Nozzle, layer height | Used for warnings and the print notes in the ZIP. |
 
 Inverting is useful for black-background artwork: a lithophane is thinnest where the photo is brightest, so a white subject on black may need `Invert photo`.
@@ -218,6 +218,12 @@ Every export includes `calibration.stl`: eight 12 × 12 mm tiles from **0.4 to 3
 | `calibration.stl` | The eight-tile thickness coupon. |
 | `source.txt` | The original file name (or a summary for multiple layers), when available. |
 
+### Export resolution
+
+The STL is sampled from the same photo map used by the preview. Before export, LithoOrb compares that map's pixel pitch with each photo's pixel pitch on the surface and refines the mesh spacing down to the coarser of the two, so every pixel of usable photo detail gets its own mesh point. The **Max detail spacing** control is an upper bound on that process, not a fixed value.
+
+Very large phone photos can demand millions of triangles. Exports are capped at about **4 million triangles** (roughly 200 MB of binary STL); when the cap applies, the stats panel and `settings.txt` say so. The mesh spacing actually used is shown under **Point spacing**, and the matched or capped state appears under **Export match**.
+
 ## How it works
 
 Every body is built as a closed shell:
@@ -248,6 +254,7 @@ litho/
   imaging.py     image loading, layer compositing, tone, preview PNGs
   mapping.py     azimuthal / equirectangular / panel sampling, thickness, textures
   mesh.py        watertight sphere, dome and plaque construction
+  resolution.py  photo-matched export spacing and triangle budget
   stl.py         binary STL writer and calibration coupon
   export.py      ZIP packaging and print notes
   server.py      FastAPI endpoints

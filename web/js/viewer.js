@@ -952,6 +952,9 @@ export class OrnamentViewer {
     for (const material of this._materials()) {
       material.bumpMap = showRelief ? this.reliefTexture : null;
       material.bumpScale = bumpScale;
+      // Rebind the glow map too: setTextures() replaces the texture object,
+      // and a stale emissiveMap would freeze the backlit preview.
+      material.emissiveMap = this.backlit ? this.glowTexture : null;
       material.needsUpdate = true;
     }
   }

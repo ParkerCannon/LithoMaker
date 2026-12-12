@@ -20,10 +20,21 @@ from .config import LayerSpec, Settings
 CANVAS_LONG_SIDE = 1400
 
 
+@dataclass(frozen=True)
+class PhotoSource:
+    """Original pixel size and placement of one photo on the map."""
+
+    width: int
+    height: int
+    fit: str | None = None
+    scale: float | None = None
+
+
 @dataclass
 class ImageMap:
     gray: np.ndarray  # float32 (h, w), 0..1, bright = thin
     alpha: np.ndarray  # float32 (h, w), 0..1, photo coverage
+    sources: tuple[PhotoSource, ...] = ()
 
     @property
     def size(self) -> tuple[int, int]:
@@ -108,7 +119,13 @@ def prepare_map(source: Image.Image | bytes, settings: Settings) -> ImageMap:
         value = 1.0 - value
     value = np.clip(value, 0.0, 1.0)
 
-    return ImageMap(gray=value.astype(np.float32), alpha=np.clip(alpha, 0.0, 1.0))
+    return ImageMap(
+        gray=value.astype(np.float32),
+        alpha=np.clip(alpha, 0.0, 1.0),
+        sources=(
+            PhotoSource(img.width, img.height, settings.fit, settings.zoom),
+        ),
+    )
 
 
 def _apply_tone(gray: np.ndarray, settings: Settings) -> np.ndarray:
@@ -133,6 +150,7 @@ def compose_map(layers: list[LayerImage], settings: Settings) -> ImageMap:
             gray=np.zeros((8, 8), np.float32), alpha=np.zeros((8, 8), np.float32)
         )
 
+    sources: list[PhotoSource] = []
     gray_canvas = np.zeros((height, width), np.float32)
     alpha_canvas = np.zeros((height, width), np.float32)
 
@@ -140,6 +158,7 @@ def compose_map(layers: list[LayerImage], settings: Settings) -> ImageMap:
         img = layer.image.convert("L")
         spec = layer.spec
         sw, sh = img.size
+        sources.append(PhotoSource(sw, sh, spec.fit, spec.scale))
         if spec.fit == "stretch":
             sx = width / sw * spec.scale
             sy = height / sh * spec.scale
@@ -176,7 +195,9 @@ def compose_map(layers: list[LayerImage], settings: Settings) -> ImageMap:
         alpha_canvas = alpha_canvas + a * (1.0 - alpha_canvas)
 
     value = _apply_tone(gray_canvas, settings)
-    return ImageMap(gray=value, alpha=np.clip(alpha_canvas, 0.0, 1.0))
+    return ImageMap(
+        gray=value, alpha=np.clip(alpha_canvas, 0.0, 1.0), sources=tuple(sources)
+    )
 
 
 def map_preview_png(image_map: ImageMap, max_width: int = 900) -> bytes:

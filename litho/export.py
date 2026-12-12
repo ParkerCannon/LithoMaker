@@ -9,6 +9,7 @@ from datetime import datetime
 from .config import Settings
 from .imaging import ImageMap, backlit_preview_png, map_preview_png
 from .mesh import build_mesh, build_stand
+from .resolution import plan_export_resolution
 from .stl import CALIBRATION_THICKNESSES, calibration_stl_bytes, mesh_to_stl_bytes
 
 
@@ -157,6 +158,7 @@ def print_notes(settings: Settings) -> str:
         "",
         f"Wall range:          {settings.min_thickness:.2f} - {settings.max_thickness:.2f} mm",
         f"Base wall:           {settings.base_thickness:.2f} mm",
+        f"Mesh point spacing:  {settings.texel:.3f} mm",
         *dimensions,
         "",
         *([*stand_notes(settings), ""] if settings.has_stand else []),
@@ -179,16 +181,34 @@ def settings_text(settings: Settings) -> str:
 
 
 def build_export_zip(settings: Settings, image_map: ImageMap, source_name: str = "") -> bytes:
-    mesh = build_mesh(settings, image_map)
+    plan = plan_export_resolution(settings, image_map)
+    mesh_settings = plan.settings
+    mesh = build_mesh(mesh_settings, image_map)
     stl = mesh_to_stl_bytes(mesh)
-    stand = build_stand(settings)
+    stand = build_stand(mesh_settings)
+
+    text = settings_text(mesh_settings)
+    if plan.photo_texel is not None:
+        status = (
+            "matched to photo detail"
+            if plan.matched
+            else "capped to keep the STL manageable"
+        )
+        text += (
+            "\nMesh resolution\n"
+            "---------------\n"
+            f"Requested maximum:   {plan.requested_texel:.3f} mm\n"
+            f"Export spacing:      {plan.texel:.3f} mm\n"
+            f"Photo detail:        {plan.photo_texel:.3f} mm/px\n"
+            f"Status:              {status}\n"
+        )
 
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         zf.writestr("ornament.stl", stl)
         if stand is not None:
             zf.writestr("stand.stl", mesh_to_stl_bytes(stand))
-        zf.writestr("settings.txt", settings_text(settings))
+        zf.writestr("settings.txt", text)
         zf.writestr("preview.png", backlit_preview_png(image_map, settings, width=700))
         zf.writestr("photo_map.png", map_preview_png(image_map))
         zf.writestr("calibration.stl", calibration_stl_bytes())

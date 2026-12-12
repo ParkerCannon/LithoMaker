@@ -34,6 +34,7 @@ from .imaging import (
 )
 from .mapping import body_textures
 from .mesh import mesh_counts
+from .resolution import plan_export_resolution
 from .stl import calibration_stl_bytes
 
 log = logging.getLogger("litho")
@@ -333,14 +334,34 @@ def preview(request: PreviewRequest) -> dict:
     image_map = _image_map(request)
     has_photo = _has_photo(request)
     try:
+        plan = plan_export_resolution(settings, image_map)
         relief, glow = body_textures(settings, image_map, width=PREVIEW_WIDTH)
+        stats = _stats(plan.settings)
+        stats.update(
+            {
+                "requested_texel": round(plan.requested_texel, 3),
+                "photo_texel": None
+                if plan.photo_texel is None
+                else round(plan.photo_texel, 3),
+                "photo_matched": plan.matched,
+                "resolution_capped": plan.capped,
+            }
+        )
+        warnings = _warnings(plan.settings)
+        if plan.capped:
+            warnings.append(
+                f"Export is capped at {plan.texel:.2f} mm point spacing "
+                f"(photo detail is {plan.photo_texel:.2f} mm/px) to keep the STL "
+                f"around {plan.stl_mb:.0f} MB. Use a smaller photo or ornament "
+                "for an exact match."
+            )
         result = {
             "body": settings.body,
             "relief": _data_url(relief),
             "glow": _data_url(glow),
             "map": _data_url(map_preview_png(image_map, max_width=900)) if has_photo else None,
-            "stats": _stats(settings),
-            "warnings": _warnings(settings),
+            "stats": stats,
+            "warnings": warnings,
         }
         if has_photo:
             result["backlit"] = _data_url(backlit_preview_png(image_map, settings, width=620))

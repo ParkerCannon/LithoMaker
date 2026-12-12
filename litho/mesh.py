@@ -867,21 +867,35 @@ def _build_panel(settings: Settings, image_map: ImageMap) -> Mesh:
     def qbi(j: int) -> int:
         return q_offset + (n_u + 1) + j
 
-    for i in range(n_z):
-        for j in range(n_u):
-            outward = np.array([nx[i, j], ny[i, j], 0.0])
-            _push_quad(
-                faces,
-                [fi(i, j), fi(i, j + 1), fi(i + 1, j + 1), fi(i + 1, j)],
-                positions,
-                outward,
-            )
-            _push_quad(
-                faces,
-                [bi(i, j), bi(i + 1, j), bi(i + 1, j + 1), bi(i, j + 1)],
-                positions,
-                -outward,
-            )
+    # Front and back grids are regular, so build their quads with NumPy
+    # instead of a per-face Python loop.  At photo-matched resolution this is
+    # the difference between seconds and tens of seconds.
+    row = n_u + 1
+    i_idx = np.arange(n_z, dtype=np.int32)[:, None]
+    j_idx = np.arange(n_u, dtype=np.int32)[None, :]
+    fa = i_idx * row + j_idx
+    fb = fa + 1
+    fc = fa + row + 1
+    fd = fa + row
+    front_quads = np.concatenate(
+        [
+            np.stack([fa, fb, fc], axis=-1),
+            np.stack([fa, fc, fd], axis=-1),
+        ],
+        axis=0,
+    ).reshape(-1, 3)
+    ba = fa + front_count
+    bb = fb + front_count
+    bc = fc + front_count
+    bd = fd + front_count
+    back_quads = np.concatenate(
+        [
+            np.stack([ba, bd, bc], axis=-1),
+            np.stack([ba, bc, bb], axis=-1),
+        ],
+        axis=0,
+    ).reshape(-1, 3)
+    faces.extend([front_quads, back_quads])
 
     for j in range(n_u):
         bottom = (

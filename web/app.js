@@ -1,4 +1,4 @@
-import { OrnamentViewer } from './js/viewer.js?v=8';
+import { OrnamentViewer } from './js/viewer.js?v=9';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 
@@ -27,7 +27,7 @@ const TONE_CONTROLS = [
 ];
 
 const QUALITY_CONTROLS = [
-  { key: 'texel', label: 'Detail spacing', unit: 'mm', min: 0.25, max: 2, step: 0.05, decimals: 2 },
+  { key: 'texel', label: 'Max detail spacing', unit: 'mm', min: 0.05, max: 2, step: 0.05, decimals: 2 },
   { key: 'nozzle', label: 'Nozzle (for notes)', unit: 'mm', min: 0.2, max: 1.2, step: 0.05, decimals: 2 },
   { key: 'layer_height', label: 'Layer height (notes)', unit: 'mm', min: 0.04, max: 0.4, step: 0.01, decimals: 2 },
 ];
@@ -1070,6 +1070,13 @@ function renderStats(stats) {
       `${stats.stand === 'integrated' ? 'fused' : 'separate'} · ${fmt(stats.stand_height)} mm`,
     ]);
     rows.push(['Assembled height', `${fmt(stats.assembled_height)} mm`]);
+  }
+  if (stats.photo_texel !== null && stats.photo_texel !== undefined) {
+    rows.push(['Photo detail', `${fmt(stats.photo_texel)} mm/px`]);
+    rows.push([
+      'Export match',
+      stats.resolution_capped ? 'capped for file size' : 'matches photo',
+    ]);
   }
   els.statsGrid.textContent = '';
   rows.forEach(([label, value]) => {

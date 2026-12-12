@@ -10,6 +10,7 @@ from litho.config import Settings
 from litho.export import build_export_zip, print_notes, settings_text
 from litho.imaging import prepare_map
 from litho.mesh import build_stand
+from litho.resolution import plan_export_resolution
 
 
 def demo_export() -> tuple[bytes, Settings]:
@@ -43,6 +44,10 @@ def test_zip_contains_every_expected_file():
         assert zf.read("preview.png")[:8] == b"\x89PNG\r\n\x1a\n"
         assert zf.read("photo_map.png")[:8] == b"\x89PNG\r\n\x1a\n"
         assert "snowman.png" in zf.read("source.txt").decode()
+        text = zf.read("settings.txt").decode()
+        assert "Mesh point spacing:" in text
+        assert "Mesh resolution" in text
+        assert "Status:" in text
 
 
 def test_zip_omits_source_txt_when_name_is_missing():
@@ -134,7 +139,8 @@ def test_separate_stand_adds_stand_stl():
         data = zf.read("stand.stl")
         assert data[:8] == b"LithoOrb"
         count = struct.unpack("<I", data[80:84])[0]
-        assert count == build_stand(settings).triangle_count
+        export_settings = plan_export_resolution(settings, image_map).settings
+        assert count == build_stand(export_settings).triangle_count
         assert "Stand" in zf.read("settings.txt").decode()
 
 
