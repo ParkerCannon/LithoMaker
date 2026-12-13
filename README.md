@@ -13,7 +13,8 @@ LithoOrb is a small web app that runs on your own computer. Pick one or more pho
 - **Interactive photo map** — drag to move a layer, scroll to scale, Shift+scroll to rotate, double-click to reset.
 - **One-piece, watertight geometry** with a flat print bed contact surface.
 - **Sphere and dome** have a bottom light opening, optional top opening, and printable collars.
-- **Standing plaques** use a flared foot so they stay upright without supports.
+- **Standing plaques** use a low foot and optional plinth so they stay upright without supports.
+- **Millimetre or inch display** — one switch in the top bar changes every length in the app; saved settings and STLs stay in millimetres.
 - **Auto-size a plaque to the photo** — one toggle reshapes the face so its opening matches the first photo's aspect ratio, letting Contain fill it edge to edge.
 - **Optional display stand for every body** — a separate part or fused into the ornament, shaped as a round cradle for spheres/domes or a low plinth for plaques, with adjustable flare, edge chamfer and (for plaques) plinth size and pocket depth.
 - **Three photo placements** for sphere and dome — front only, front + back, or a full 360° wrap.
@@ -56,8 +57,8 @@ Then open <http://127.0.0.1:8765>.
 2. **Choose a body** — Sphere, Dome, Plaque or Curved — in the Ornament card.
 3. **Arrange the layers.** Select a layer in the list or on the photo map, then set its position, scale, rotation, fit and opacity. Later layers paint over earlier ones; use the arrow buttons to reorder the stack.
 4. **Fit the photo** with Contain, Cover or Stretch. On spheres and domes, also choose a placement and photo width/height. For plaques, tick **Size plaque to photo** to reshape the face to the first layer's aspect ratio. The Photo map tab shows exactly what will be embossed.
-5. **Tune the ornament** — dimensions, walls, openings or plaque foot. Applying a hardware preset is a good starting point for sphere and dome bodies.
-6. **Add a stand** if you want one: choose Separate or Integrated in the Display stand control, then adjust its height, lip, pedestal flare and edge chamfer. Separate plaque stands also expose plinth width/depth and pocket depth.
+5. **Tune the ornament** — dimensions, walls, openings or plaque foot. Applying a hardware preset is a good starting point for sphere and dome bodies. The **mm / in** switch in the top bar changes every displayed length; the model itself is always stored and exported in millimetres.
+6. **Add a stand** if you want one: choose Separate or Integrated in the Display stand control, then adjust its height, lip, pedestal flare and edge chamfer. Plaque feet and the foot controls only appear when a stand is selected. Separate plaque stands also expose plinth width/depth and pocket depth.
 7. **Check the 3D relief and the Backlit tab**, then press **Export ZIP**.
 8. Slice `ornament.stl` (and `stand.stl` if you chose a separate stand), print, and hold it up to a light.
 
@@ -69,12 +70,12 @@ Settings can be saved to and loaded from JSON with the **Save** and **Load** but
 | --- | --- | --- | --- |
 | **Sphere** | Hollow sphere with top and bottom openings plus collars | Bottom opening, with an optional top ribbon/LED collar | The original ornament. Front-only, front + back, or 360° wrap. |
 | **Dome** | Body of revolution with a solid base plate and a top opening | Bottom opening through the base plate | More photo area per footprint than a shallow sphere. |
-| **Plaque** | Upright flat panel on a flared foot | Displayed in reflected light; no internal light opening | Photo relief on the front face. Stable on a shelf or desk. |
+| **Plaque** | Upright flat panel, with a low foot when a stand is selected | Displayed in reflected light; no internal light opening | Photo relief on the front face. Choose a stand to give it a foot and keep it upright. |
 | **Curved** | Upright panel whose face bows forward | Like the plaque, but with a gently wrapped face | `Curve depth` controls the sagitta; zero gives a flat plaque. |
 
-Sphere and dome share the opening, collar and projection controls. Plaques replace those with width, face height, border, foot height, and foot depth; the curved variant adds a curve-depth control.
+Sphere and dome share the opening, collar and projection controls. Plaques replace those with width, face height and border; foot height and foot depth appear only when a stand is selected. The curved variant adds a curve-depth control.
 
-Defaults: 60 mm sphere; 60 mm × 52 mm dome; 80 mm wide plaque with a 100 mm face on a 14 mm foot (114 mm overall, 28 mm deep); curved plaque with a 16 mm curve. Walls default to 0.8 mm at white, 2.8 mm at black and 2.2 mm outside the photo.
+Defaults: 60 mm sphere; 60 mm × 52 mm dome; 80 mm wide plaque with a 100 mm face (no stand) or a 12 mm foot and 112 mm overall with a stand; curved plaque with a 16 mm curve. Walls default to 0.8 mm at white, 2.8 mm exposure/thickness and 2.2 mm outside the photo.
 
 Plaques can size themselves to the photo. Turn on **Size plaque to photo** and the face is reshaped so the photo opening matches the first (base) layer's pixel aspect ratio; with Contain the image then fills the opening without bars. Turning it on keeps the longer current inner side, and editing the plaque width or face height afterwards keeps the dimension you just changed. Stacked photos still use the first layer to drive the ratio. Spheres and domes keep their preset shapes.
 
@@ -84,13 +85,13 @@ Every body can sit on an optional stand. The stand is shaped for the body rather
 
 | Body | Stand shape | How it holds the ornament |
 | --- | --- | --- |
-| **Sphere** | Round ring cradle with a flared base | The bottom collar drops into a locating recess; the central hole keeps the light path open. |
-| **Dome** | Round ring cradle with a flared base | Same cradle and light hole, sized to the dome's base. |
-| **Plaque / Curved** | Low rectangular plinth | A shallow pocket sized to the foot holds the plaque upright. |
+| **Sphere** | Round ring cradle with a vertical or gently flared base | The bottom collar drops into a locating recess; the central hole keeps the light path open. |
+| **Dome** | Round ring cradle with a vertical or gently flared base | Same cradle and light hole, sized to the dome's base. |
+| **Plaque / Curved** | Low rectangular plinth | A shallow pocket sized to the foot holds the plaque upright. The plaque foot is generated with the stand. |
 
 Choose the mode in **Display stand**:
 
-- **None** — no stand geometry.
+- **None** — no stand and no foot: a plaque is a plain upright panel with a flat bottom edge.
 - **Separate** — the stand is a second watertight part, exported as `stand.stl`. Print it on its base and drop the ornament in. A small clearance is built in so the two parts fit without forcing.
 - **Integrated** — the stand is fused into `ornament.stl` as one watertight solid. Holes and the light path are preserved.
 
@@ -100,7 +101,7 @@ Stand controls:
 | --- | --- | --- | --- |
 | **Stand height** | 8.0 mm | all | Total height of the pedestal or plinth. |
 | **Stand lip** | 6.0 mm | all | Extra material around the ornament footprint for stability. |
-| **Pedestal flare** | 2.0 mm | all | How much wider the base is than the top, for a stable taper. |
+| **Pedestal flare** | 0 mm | all | How much wider the base is than the top. 0 gives a clean vertical side; increase it for a tapered pedestal. |
 | **Edge chamfer** | 0 mm | all | Bevels the top and bottom edges so they are less sharp. 0 keeps square edges; the value is clamped to keep every face solid. |
 | **Fit clearance** | 0.4 mm | separate | Gap between the ornament and a separate stand's locating recess. |
 | **Plinth width / depth** | 0 = auto | separate plaque | Overrides the rectangular plinth footprint. Values are clamped to leave a printable wall around the pocket. |
@@ -108,7 +109,7 @@ Stand controls:
 
 The ornament sits in a separate stand by its bottom collar (up to 3 mm deep on the default sphere) or by 1.2 mm for a plaque pocket. `settings.txt` records the seat depth, the plinth footprint and the assembled height.
 
-For a separate plaque stand the plinth is sized automatically from the plaque foot plus the stand lip. Leave **Plinth width / depth** at 0 to keep that automatic fit, or enter explicit dimensions. **Pocket depth** only changes plaque stands; round stands keep using the collar-derived seat so the light opening stays clear.
+For a separate plaque stand the plinth is sized automatically from the plaque foot plus the stand lip. Leave **Plinth width / depth** at 0 to keep that automatic fit, or enter explicit dimensions. **Pocket depth** only changes plaque stands; round stands keep using the collar-derived seat so the light opening stays clear. Plaque foot height and depth are part of the stand, not the bare panel, so choosing **None** removes the foot as well as the plinth.
 
 ## Photo layers
 
@@ -149,13 +150,14 @@ Plaques do not use angular placement: their photo map covers the full rectangula
 | Photos | Layer position, scale, rotation, fit, opacity | Places each photo on the shared map. |
 | Ornament | Body | Sphere, dome, flat plaque, or curved plaque. |
 | Ornament | Diameter / dome height | Size of sphere or dome. |
-| Ornament | Plaque width, face height, border, foot height, foot depth | Size and stability of a standing plaque. |
+| Ornament | Plaque width, face height, border | Size of the plaque face. |
+| Ornament | Foot height, foot depth | Size of the plaque foot; shown only when a stand is selected. |
 | Ornament | Size plaque to photo | Reshapes a plaque opening to the first layer's aspect ratio (plaques only). |
 | Ornament | Curve depth | How far the curved plaque bows forward. |
 | Ornament | Display stand | None, a separate part, or fused into the ornament. |
 | Ornament | Stand height / lip / flare / chamfer | Size and edge shape of the pedestal or plinth. |
 | Ornament | Plinth width / depth, pocket depth | Separate plaque stand footprint and seat depth (0 = auto). |
-| Ornament | Wall at white / black | Thinnest and thickest parts of the photo relief. |
+| Ornament | Wall at white / Exposure (lithophane thickness) | Thinnest and thickest parts of the photo relief. Exposure is capped at 3.1 mm. |
 | Ornament | Base wall | Thickness outside the photo. |
 | Projection | Placement, width, height, roll, feather | Where and how large the photo appears on a sphere or dome. |
 | Openings | Top / bottom opening | Clear hole diameters for sphere and dome. |
@@ -194,7 +196,7 @@ The model is designed around a **0.4 mm nozzle**:
 
 **Sphere and dome:** print with the flat bottom ring on the bed and the top collar pointing up.
 
-**Plaques:** print with the flat foot on the bed and the photo facing forward. The flared foot is designed to keep the ornament from tipping; keep it solid. If the plaque is very tall and narrow, widen it or increase the foot depth.
+**Plaques:** with a stand, print with the flat foot or plinth on the bed and the photo facing forward. The low foot keeps the ornament from tipping; keep it solid. With **None** selected the panel has a flat bottom edge and no base, so print a separate holder if it needs to stand up. If the plaque is very tall and narrow, widen it or increase the foot depth.
 
 **Stands:** a separate stand prints flat on its base and needs no supports; a petg/PLA stand is fine. An integrated stand is already oriented correctly in `ornament.stl`—the flat base is on the bed. Keep the locating recess clean so the ornament seats fully.
 
@@ -204,7 +206,7 @@ If your slicer complains about the internal surface, lower the minimum wall slig
 
 ### Choosing wall thickness
 
-Every export includes `calibration.stl`: eight 12 × 12 mm tiles from **0.4 to 3.2 mm** in 0.4 mm steps. Print it with the same filament, hold it against your light, and pick the thinnest tile that still blocks enough light. Use that value for “Wall at white” and a value roughly 2 mm higher for “Wall at black”.
+Every export includes `calibration.stl`: eight 12 × 12 mm tiles from **0.4 to 3.2 mm** in 0.4 mm steps. Print it with the same filament, hold it against your light, and pick the thinnest tile that still blocks enough light. Use that value for “Wall at white” and set **Exposure (lithophane thickness)** a couple of millimetres higher; it can go up to 3.1 mm.
 
 ## What's in the export
 

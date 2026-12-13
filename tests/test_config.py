@@ -23,6 +23,12 @@ def test_rejects_inverted_thickness_range():
         Settings(min_thickness=2.0, max_thickness=1.5)
 
 
+def test_exposure_thickness_is_capped_at_3_1_mm():
+    assert Settings(max_thickness=3.1).max_thickness == pytest.approx(3.1)
+    with pytest.raises(ValidationError):
+        Settings(max_thickness=3.2)
+
+
 def test_base_thickness_is_clamped_into_range():
     s = Settings(min_thickness=1.0, max_thickness=2.0, base_thickness=0.4)
     assert s.base_thickness == 1.0
@@ -90,12 +96,19 @@ def test_panel_derived_dimensions():
         panel_height=100.0,
         panel_margin=6.0,
         base_height=14.0,
+        stand="integrated",
     )
     assert s.is_panel
     assert s.panel_total_height == pytest.approx(114.0)
     assert s.panel_inner_width == pytest.approx(68.0)
     assert s.panel_inner_height == pytest.approx(88.0)
     assert s.map_aspect == pytest.approx(68.0 / 88.0)
+
+
+def test_panel_without_a_stand_has_no_hidden_foot():
+    s = Settings(body="flat", panel_height=100.0, base_height=14.0, stand="none")
+    assert s.panel_total_height == pytest.approx(100.0)
+    assert s.ornament_height == pytest.approx(100.0)
 
 
 def test_rejects_panel_that_is_too_small_for_the_margin():
@@ -111,7 +124,7 @@ def test_rejects_panel_that_is_too_small_for_the_margin():
 
 def test_rejects_panel_with_a_shallow_foot():
     with pytest.raises(ValidationError):
-        Settings(body="flat", foot_depth=1.0)
+        Settings(body="flat", stand="separate", foot_depth=1.0)
 
 
 def test_rejects_excessive_panel_curve():
@@ -169,7 +182,7 @@ def test_rejects_unknown_stand_mode():
 def test_auto_size_and_stand_tuning_defaults():
     s = Settings()
     assert s.auto_size is False
-    assert s.stand_flare == pytest.approx(2.0)
+    assert s.stand_flare == pytest.approx(0.0)
     assert s.stand_plinth_width == 0.0
     assert s.stand_plinth_depth == 0.0
     assert s.stand_pocket_depth == 0.0

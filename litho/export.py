@@ -68,21 +68,38 @@ def print_notes(settings: Settings) -> str:
     body = settings.body
 
     if settings.is_panel:
-        orientation = [
-            "Print orientation:   flat foot on the bed, photo facing forward.",
-            "",
-            "The plaque stands on a flared foot and needs no supports. The",
-            "photo relief is on the front face; keep the foot solid so the",
-            "ornament does not tip forward.",
-        ]
-        dimensions = [
-            f"Panel width:         {settings.panel_width:.1f} mm",
-            f"Ornament height:     {settings.ornament_height:.1f} mm",
-            f"Photo opening:       {settings.panel_inner_width:.1f} x {settings.panel_inner_height:.1f} mm",
-            f"Foot depth:          {settings.foot_depth:.1f} mm",
-            f"Foot height:         {settings.base_height:.1f} mm",
-            f"Curve sagitta:       {settings.curve_depth:.1f} mm",
-        ]
+        has_foot = settings.has_stand and settings.base_height > 0.0
+        if has_foot:
+            orientation = [
+                "Print orientation:   flat foot on the bed, photo facing forward.",
+                "",
+                "The plaque stands on a low foot and needs no supports. The",
+                "photo relief is on the front face; keep the foot solid so the",
+                "ornament does not tip forward.",
+            ]
+            dimensions = [
+                f"Panel width:         {settings.panel_width:.1f} mm",
+                f"Ornament height:     {settings.ornament_height:.1f} mm",
+                f"Photo opening:       {settings.panel_inner_width:.1f} x {settings.panel_inner_height:.1f} mm",
+                f"Foot depth:          {settings.foot_depth:.1f} mm",
+                f"Foot height:         {settings.base_height:.1f} mm",
+                f"Curve sagitta:       {settings.curve_depth:.1f} mm",
+            ]
+        else:
+            orientation = [
+                "Print orientation:   flat bottom edge on the bed, photo facing forward.",
+                "",
+                "The plaque is a plain upright panel with no built-in base, so",
+                "it needs no supports. The photo relief is on the front face.",
+                "Choose a stand or print a separate holder if it must stand up.",
+            ]
+            dimensions = [
+                f"Panel width:         {settings.panel_width:.1f} mm",
+                f"Ornament height:     {settings.ornament_height:.1f} mm",
+                f"Photo opening:       {settings.panel_inner_width:.1f} x {settings.panel_inner_height:.1f} mm",
+                f"Panel depth:         {settings.max_thickness:.1f} mm",
+                f"Curve sagitta:       {settings.curve_depth:.1f} mm",
+            ]
         if settings.has_stand:
             dimensions.append(
                 f"Assembled height:    {settings.assembled_height:.1f} mm"

@@ -162,7 +162,12 @@ def _stats(settings: Settings) -> dict:
         inner = None
         top_opening = None
         bottom_opening = None
-        depth = settings.foot_depth + settings.max_thickness
+        foot = (
+            settings.foot_depth
+            if settings.has_stand and settings.base_height > 0.0
+            else 0.0
+        )
+        depth = foot + settings.max_thickness
         texel = settings.panel_width / n_u
     elif settings.body == "dome":
         n_phi, n_theta = settings.dome_counts()
@@ -218,10 +223,17 @@ def _warnings(settings: Settings) -> list[str]:
                 f"Mesh resolution is {actual:.2f} mm per point; at {settings.nozzle:.1f} mm nozzle this is coarse. "
                 "Lower 'Detail spacing' for smoother shading."
             )
-        if settings.base_height < 6.0 and settings.foot_depth < settings.panel_width * 0.3:
+        if (
+            settings.has_stand
+            and settings.base_height < 6.0
+            and settings.foot_depth < settings.panel_width * 0.3
+        ):
             notes.append("The foot is small for a free-standing plaque; increase foot height or depth for stability.")
         if settings.body == "flat" and settings.panel_height > settings.panel_width * 1.8:
-            notes.append("This plaque is very tall and narrow; it may tip forward. Widen it or add a deeper foot.")
+            if settings.has_stand:
+                notes.append("This plaque is very tall and narrow; it may tip forward. Widen it or add a deeper foot.")
+            else:
+                notes.append("This plaque is very tall and narrow; add a stand or widen the face for stability.")
         if settings.curve_depth > 0 and settings.body == "curved" and settings.curve_depth > settings.panel_width * 0.5:
             notes.append("A strong curve wraps the photo edges away from the viewer; check the preview.")
     else:

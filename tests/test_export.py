@@ -102,8 +102,13 @@ def test_print_notes_describe_each_body():
     panel = print_notes(plaque_settings())
     assert "Body:                flat" in panel
     assert "Panel width:" in panel
-    assert "Foot depth:" in panel
+    assert "Panel depth:" in panel
+    assert "Foot depth:" not in panel
     assert "Dome height:" not in panel
+
+    footed = print_notes(plaque_settings().model_copy(update={"stand": "integrated"}))
+    assert "Foot depth:" in footed
+    assert "Foot height:" in footed
 
     dome = print_notes(Settings(body="dome", texel=2.0))
     assert "Body:                dome" in dome

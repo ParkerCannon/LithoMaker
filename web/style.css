@@ -71,6 +71,34 @@ body { overflow: hidden; }
 
 .top-actions { display: flex; gap: 8px; align-items: center; }
 
+.unit-switch {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.unit-switch button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 6px;
+  padding: 6px 9px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.unit-switch button:hover { color: var(--text); }
+.unit-switch button.active {
+  background: #22303e;
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px #33475b;
+}
+
 /* ----------------------------------------------------------------- buttons */
 .btn {
   appearance: none;

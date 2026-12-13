@@ -50,7 +50,7 @@ class Settings(BaseModel):
     stand_margin: float = Field(6.0, ge=1.0, le=40.0, description="Extra base around the ornament footprint")
     stand_clearance: float = Field(0.4, ge=0.0, le=2.0, description="Fit gap between ornament and stand")
     stand_flare: float = Field(
-        2.0,
+        0.0,
         ge=0.0,
         le=30.0,
         description="How much wider the base is than the top of the pedestal",
@@ -83,7 +83,12 @@ class Settings(BaseModel):
     # --- Wall / relief ---------------------------------------------------
     diameter: float = Field(60.0, ge=25.0, le=200.0, description="Sphere or dome base diameter")
     min_thickness: float = Field(0.8, ge=0.4, le=3.0, description="Wall thickness at white")
-    max_thickness: float = Field(2.8, ge=0.8, le=8.0, description="Wall thickness at black")
+    max_thickness: float = Field(
+        2.8,
+        ge=0.8,
+        le=3.1,
+        description="Exposure: maximum lithophane wall thickness at black",
+    )
     base_thickness: float = Field(2.2, ge=0.4, le=8.0, description="Wall thickness outside the photo")
     relief_side: ReliefSide = "outer"
 
@@ -94,8 +99,8 @@ class Settings(BaseModel):
     panel_width: float = Field(80.0, ge=20.0, le=240.0, description="Plaque width")
     panel_height: float = Field(100.0, ge=20.0, le=240.0, description="Plaque face height above the foot")
     panel_margin: float = Field(6.0, ge=0.0, le=30.0, description="Solid border around the photo")
-    base_height: float = Field(14.0, ge=0.0, le=70.0, description="Height of the flared foot")
-    foot_depth: float = Field(28.0, ge=0.0, le=120.0, description="Front-to-back depth of the foot")
+    base_height: float = Field(12.0, ge=0.0, le=70.0, description="Height of the flared foot")
+    foot_depth: float = Field(22.0, ge=0.0, le=120.0, description="Front-to-back depth of the foot")
     curve_depth: float = Field(16.0, ge=0.0, le=160.0, description="Sagitta of the curved plaque (0 = flat)")
 
     # --- Openings / mounting (sphere and dome) ---------------------------
@@ -171,7 +176,11 @@ class Settings(BaseModel):
             inner_h = self.panel_height - 2.0 * self.panel_margin
             if inner_w < 12.0 or inner_h < 12.0:
                 raise ValueError("panel is too small for the photo margin")
-            if self.foot_depth < self.max_thickness * 1.25:
+            if (
+                self.has_stand
+                and self.base_height > 0.0
+                and self.foot_depth < self.max_thickness * 1.25
+            ):
                 raise ValueError("foot depth is too shallow for a stable plaque")
             if self.curve_depth > self.panel_width * 1.5:
                 raise ValueError("curve depth is too large for this panel width")
@@ -234,7 +243,14 @@ class Settings(BaseModel):
 
     @property
     def panel_total_height(self) -> float:
-        """Height from the print bed to the top edge of the plaque."""
+        """Height from the print bed to the top edge of the plaque.
+
+        The flared foot only exists when a display stand is selected.  With
+        ``stand="none"`` the plaque is a plain upright panel, so its face
+        starts at the print bed and there is no hidden base.
+        """
+        if not self.has_stand or self.base_height <= 0.0:
+            return self.panel_height
         return self.base_height + self.panel_height
 
     @property
@@ -330,7 +346,7 @@ PRESETS: dict[str, dict] = {
             "top_hole": 10.0,
             "bottom_hole": 24.0,
             "min_thickness": 1.0,
-            "max_thickness": 3.2,
+            "max_thickness": 3.1,
             "base_thickness": 2.6,
             "collar_wall": 2.0,
             "top_collar": 4.0,
@@ -361,14 +377,15 @@ PRESETS: dict[str, dict] = {
     },
     "plaque_flat": {
         "label": "Flat standing plaque",
-        "description": "Upright rectangular plaque with a wide foot. Photo on the front face.",
+        "description": "Upright rectangular plaque with a low fused base. Photo on the front face.",
         "settings": {
             "body": "flat",
             "panel_width": 86.0,
             "panel_height": 104.0,
             "panel_margin": 6.0,
-            "base_height": 16.0,
-            "foot_depth": 30.0,
+            "base_height": 12.0,
+            "foot_depth": 22.0,
+            "stand": "integrated",
             "min_thickness": 0.8,
             "max_thickness": 2.8,
             "base_thickness": 2.2,
@@ -376,15 +393,16 @@ PRESETS: dict[str, dict] = {
     },
     "plaque_curved": {
         "label": "Curved standing plaque",
-        "description": "Upright plaque curved around a vertical arc, with a wide foot.",
+        "description": "Upright plaque curved around a vertical arc, with a low fused base.",
         "settings": {
             "body": "curved",
             "panel_width": 92.0,
             "panel_height": 100.0,
             "panel_margin": 6.0,
-            "base_height": 16.0,
-            "foot_depth": 34.0,
+            "base_height": 12.0,
+            "foot_depth": 22.0,
             "curve_depth": 20.0,
+            "stand": "integrated",
             "min_thickness": 0.8,
             "max_thickness": 2.8,
             "base_thickness": 2.2,

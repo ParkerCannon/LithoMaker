@@ -3,6 +3,19 @@ import { OrbitControls } from '../vendor/OrbitControls.js';
 
 const WHITE = 0xf3efe7;
 
+function panelTotalHeight(s) {
+  if (!s) return 0;
+  if (s.panel_total_height !== undefined && s.panel_total_height !== null) {
+    return s.panel_total_height;
+  }
+  const foot = s.stand && s.stand !== 'none' ? s.base_height || 0 : 0;
+  return foot + (s.panel_height || 0);
+}
+
+function panelHasFoot(s) {
+  return Boolean(s && s.stand && s.stand !== 'none' && s.base_height > 0);
+}
+
 /**
  * Three.js preview of the ornament.
  *
@@ -160,7 +173,7 @@ export class OrnamentViewer {
     if (!s) return { extent: 60, height: 60, depth: 60, targetZ: 0 };
     let dims;
     if (s.body === 'flat' || s.body === 'curved') {
-      const height = s.panel_total_height ?? s.base_height + s.panel_height;
+      const height = panelTotalHeight(s);
       dims = {
         extent: Math.max(s.panel_width, height),
         height,
@@ -351,7 +364,7 @@ export class OrnamentViewer {
     const s = this.settings;
     const W = s.panel_width;
     const curve = s.body === 'curved' ? Math.max(0, s.curve_depth) : 0;
-    const flare = s.base_height > 0 ? s.foot_depth : 0;
+    const flare = panelHasFoot(s) ? s.foot_depth : 0;
     let radius = 0;
     let halfAngle = 0;
     if (curve > 1e-6) {
@@ -401,7 +414,10 @@ export class OrnamentViewer {
     let chamfer = s.stand_chamfer || 0;
     if (chamfer <= 0) return 0;
     const halfX = s.panel_width / 2 + s.max_thickness;
-    const halfY = Math.max(s.foot_depth / 2, s.max_thickness / 2);
+    const halfY = Math.max(
+      panelHasFoot(s) ? s.foot_depth / 2 : 0,
+      s.max_thickness / 2
+    );
     const baseX = halfX + (s.stand_flare || 0);
     const baseY = halfY + (s.stand_flare || 0);
     chamfer = Math.min(chamfer, 0.3 * s.stand_height, 0.4 * Math.min(baseX, baseY));
@@ -415,7 +431,7 @@ export class OrnamentViewer {
     const W = s.panel_width;
     const thickness = Math.max(0.6, s.base_thickness);
     const curve = s.body === 'curved' ? Math.max(0, s.curve_depth) : 0;
-    const footFlare = s.base_height > 0 ? s.foot_depth : 0;
+    const footFlare = panelHasFoot(s) ? s.foot_depth : 0;
     const H = s.stand_height;
     let radius = 0;
     let halfAngle = 0;
@@ -785,7 +801,7 @@ export class OrnamentViewer {
   _panelGeometry(nU = 96, nV = 120) {
     const s = this.settings;
     const W = s.panel_width;
-    const H = s.panel_total_height ?? s.base_height + s.panel_height;
+    const H = panelTotalHeight(s);
     const thickness = Math.max(0.6, s.base_thickness);
     const curve = s.body === 'curved' ? Math.max(0, s.curve_depth) : 0;
     const hasCurve = curve > 1e-6;
@@ -822,10 +838,9 @@ export class OrnamentViewer {
           nx = 0;
           ny = -1;
         }
-        const flare =
-          s.base_height > 0
-            ? s.foot_depth * Math.pow(Math.max(0, 1 - z / s.base_height), 2)
-            : 0;
+        const flare = panelHasFoot(s)
+          ? s.foot_depth * Math.max(0, 1 - z / s.base_height)
+          : 0;
 
         front.push(px + nx * thickness, py + ny * thickness, z);
         back.push(px - nx * flare, py - ny * flare, z);

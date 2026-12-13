@@ -1,4 +1,4 @@
-import { OrnamentViewer } from './js/viewer.js?v=9';
+import { OrnamentViewer } from './js/viewer.js?v=10';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 
@@ -34,7 +34,7 @@ const QUALITY_CONTROLS = [
 
 const WALL_CONTROLS = [
   { key: 'min_thickness', label: 'Wall at white', unit: 'mm', min: 0.4, max: 3, step: 0.05, decimals: 2 },
-  { key: 'max_thickness', label: 'Wall at black', unit: 'mm', min: 0.8, max: 8, step: 0.05, decimals: 2 },
+  { key: 'max_thickness', label: 'Exposure (lithophane thickness)', unit: 'mm', min: 0.8, max: 3.1, step: 0.05, decimals: 2 },
   { key: 'base_thickness', label: 'Base wall (no photo)', unit: 'mm', min: 0.4, max: 8, step: 0.05, decimals: 2 },
 ];
 
@@ -130,6 +130,13 @@ let viewer = null;
 let toastTimer = null;
 let layerUid = 0;
 let segmentRefreshers = [];
+let units = 'mm';
+try {
+  const savedUnits = localStorage.getItem('litho.units');
+  if (savedUnits === 'mm' || savedUnits === 'in') units = savedUnits;
+} catch {
+  /* storage is unavailable, keep millimetres */
+}
 
 const els = {
   sidebar: $('#sidebar'),
@@ -187,6 +194,63 @@ function fmt(value) {
   return Number.isInteger(value) ? String(value) : String(round(value, 2));
 }
 
+// ---------------------------------------------------------------------------
+// Display units (settings always stay in millimetres)
+// ---------------------------------------------------------------------------
+const MM_PER_INCH = 25.4;
+
+function unitScale() {
+  return units === 'in' ? MM_PER_INCH : 1;
+}
+
+function unitName() {
+  return units === 'in' ? 'in' : 'mm';
+}
+
+function displayDecimals() {
+  return units === 'in' ? 3 : 2;
+}
+
+function displayLength(mm, decimals = displayDecimals()) {
+  if (!Number.isFinite(mm)) return '—';
+  return String(round(mm / unitScale(), decimals));
+}
+
+function lengthLabel(mm, decimals) {
+  return `${displayLength(mm, decimals)} ${unitName()}`;
+}
+
+function sizePair(a, b, decimals) {
+  return `${displayLength(a, decimals)} × ${displayLength(b, decimals)} ${unitName()}`;
+}
+
+function rangePair(a, b, decimals) {
+  return `${displayLength(a, decimals)}–${displayLength(b, decimals)} ${unitName()}`;
+}
+
+function setUnits(next) {
+  if (next !== 'mm' && next !== 'in') return;
+  if (next === units) return;
+  units = next;
+  try {
+    localStorage.setItem('litho.units', units);
+  } catch {
+    /* storage is unavailable */
+  }
+  refreshUnitSwitch();
+  renderControls();
+  refreshControls();
+  if (previewData?.stats) renderStats(previewData.stats);
+}
+
+function refreshUnitSwitch() {
+  document.querySelectorAll('#unit-switch button').forEach((button) => {
+    const active = button.dataset.unit === units;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+}
+
 function toast(message, kind = '') {
   if (!els.toast) return;
   els.toast.textContent = message;
@@ -217,8 +281,13 @@ function isPanel() {
   return settings.body === 'flat' || settings.body === 'curved';
 }
 
+function panelHasFoot() {
+  return Boolean(settings.stand && settings.stand !== 'none' && (settings.base_height || 0) > 0);
+}
+
 function panelTotalHeight() {
-  return (settings.base_height || 0) + (settings.panel_height || 0);
+  const foot = panelHasFoot() ? settings.base_height || 0 : 0;
+  return foot + (settings.panel_height || 0);
 }
 
 function currentMapAspect() {
@@ -295,16 +364,30 @@ function makeControl(def, commit, getValue) {
   const wrap = document.createElement('div');
   wrap.className = 'control';
 
+  const isLength = def.unit === 'mm';
+  const scale = isLength ? unitScale() : 1;
+  const shownMin = round(def.min / scale, 4);
+  const shownMax = round(def.max / scale, 4);
+  const shownStep = round(def.step / scale, 4);
+  const decimals = isLength && units === 'in' ? 3 : def.decimals;
+  const show = (mm) => {
+    const value = mm / scale;
+    return Number.isFinite(value) ? round(value, decimals) : value;
+  };
+  const toMm = (shown) =>
+    isLength ? round(shown * scale, 3) : shown;
+
   const head = document.createElement('div');
   head.className = 'control-head';
 
   const label = document.createElement('span');
   label.className = 'control-label';
   label.textContent = def.label;
-  if (def.unit) {
+  const unitText = isLength ? unitName() : def.unit;
+  if (unitText) {
     const unit = document.createElement('span');
     unit.className = 'unit';
-    unit.textContent = def.unit;
+    unit.textContent = unitText;
     label.appendChild(unit);
   }
 
@@ -312,38 +395,40 @@ function makeControl(def, commit, getValue) {
   numWrap.className = 'num-wrap';
   const number = document.createElement('input');
   number.type = 'number';
-  number.min = def.min;
-  number.max = def.max;
-  number.step = def.step;
-  number.value = getValue();
+  number.min = shownMin;
+  number.max = shownMax;
+  number.step = shownStep;
+  number.value = show(getValue());
   numWrap.appendChild(number);
 
   head.append(label, numWrap);
 
   const range = document.createElement('input');
   range.type = 'range';
-  range.min = def.min;
-  range.max = def.max;
-  range.step = def.step;
-  range.value = getValue();
+  range.min = shownMin;
+  range.max = shownMax;
+  range.step = shownStep;
+  range.value = show(getValue());
 
   wrap.append(head, range);
 
   range.addEventListener('input', () => {
-    const value = Number(range.value);
-    number.value = value;
+    const value = toMm(Number(range.value));
+    number.value = show(value);
     commit(value, false);
   });
   number.addEventListener('change', () => {
-    let value = Number(number.value);
-    if (!Number.isFinite(value)) {
-      number.value = getValue();
-      range.value = getValue();
+    let shown = Number(number.value);
+    if (!Number.isFinite(shown)) {
+      const value = show(getValue());
+      number.value = value;
+      range.value = value;
       return;
     }
-    value = clamp(value, def.min, def.max);
-    number.value = value;
-    range.value = value;
+    shown = clamp(shown, shownMin, shownMax);
+    const value = toMm(shown);
+    number.value = show(value);
+    range.value = show(value);
     commit(value, true);
   });
   number.addEventListener('keydown', (event) => {
@@ -351,7 +436,7 @@ function makeControl(def, commit, getValue) {
   });
 
   wrap._sync = () => {
-    const value = getValue();
+    const value = show(getValue());
     if (document.activeElement !== range) range.value = value;
     if (document.activeElement !== number) number.value = value;
   };
@@ -401,7 +486,13 @@ function standControls() {
 
 function renderBodyControls() {
   const body = settings.body || 'sphere';
-  renderDefs('group-body', BODY_CONTROLS[body] || BODY_CONTROLS.sphere, 'setting');
+  let bodyDefs = BODY_CONTROLS[body] || BODY_CONTROLS.sphere;
+  if ((body === 'flat' || body === 'curved') && !panelHasFoot()) {
+    bodyDefs = bodyDefs.filter(
+      (def) => def.key !== 'base_height' && def.key !== 'foot_depth'
+    );
+  }
+  renderDefs('group-body', bodyDefs, 'setting');
   renderDefs('group-openings', OPENING_CONTROLS[body] || [], 'setting');
   renderDefs('group-photo', PHOTO_CONTROLS, 'setting');
   renderDefs('group-stand', standControls(), 'setting');
@@ -426,9 +517,9 @@ function refreshControls() {
 function updateSizeTag() {
   if (!settings.body) return;
   if (isPanel()) {
-    els.sizeTag.textContent = `${fmt(settings.panel_width)} × ${fmt(panelTotalHeight())} mm`;
+    els.sizeTag.textContent = sizePair(settings.panel_width, panelTotalHeight());
   } else {
-    els.sizeTag.textContent = `${fmt(settings.diameter)} mm`;
+    els.sizeTag.textContent = lengthLabel(settings.diameter);
   }
 }
 
@@ -1023,13 +1114,13 @@ function renderStats(stats) {
   const bodyLabel = BODY_LABELS[stats.body] || 'Ornament';
   const chips = [bodyLabel];
   if (stats.depth !== null && stats.depth !== undefined) {
-    chips.push(`${fmt(stats.outer_diameter)} × ${fmt(stats.overall_height)} mm`);
-    chips.push(`${fmt(stats.depth)} mm deep`);
+    chips.push(sizePair(stats.outer_diameter, stats.overall_height));
+    chips.push(`${lengthLabel(stats.depth)} deep`);
   } else {
-    chips.push(`${fmt(stats.outer_diameter)} mm`);
-    chips.push(`${fmt(stats.overall_height)} mm tall`);
+    chips.push(lengthLabel(stats.outer_diameter));
+    chips.push(`${lengthLabel(stats.overall_height)} tall`);
   }
-  chips.push(`${fmt(stats.wall_min)}–${fmt(stats.wall_max)} mm wall`);
+  chips.push(`${rangePair(stats.wall_min, stats.wall_max)} wall`);
   if (stats.has_stand) {
     chips.push(stats.stand === 'integrated' ? 'integrated stand' : 'separate stand');
   }
@@ -1047,32 +1138,35 @@ function renderStats(stats) {
   let rows;
   if (stats.depth !== null && stats.depth !== undefined) {
     rows = [
-      ['Width', `${fmt(stats.outer_diameter)} mm`],
-      ['Height', `${fmt(stats.overall_height)} mm`],
-      ['Foot depth', `${fmt(stats.depth)} mm`],
-      ['Wall range', `${fmt(stats.wall_min)}–${fmt(stats.wall_max)} mm`],
+      ['Width', lengthLabel(stats.outer_diameter)],
+      ['Height', lengthLabel(stats.overall_height)],
+      [stats.has_stand ? 'Foot depth' : 'Panel depth', lengthLabel(stats.depth)],
+      ['Wall range', rangePair(stats.wall_min, stats.wall_max)],
       ['Mesh', `${stats.segments[0]} × ${stats.segments[1]}`],
-      ['Point spacing', `${fmt(stats.texel)} mm`],
+      ['Point spacing', lengthLabel(stats.texel)],
     ];
   } else {
     rows = [
-      ['Outer Ø', `${fmt(stats.outer_diameter)} mm`],
-      ['Inner Ø', `${fmt(stats.inner_diameter)} mm`],
-      ['Height', `${fmt(stats.overall_height)} mm`],
-      ['Openings', `${fmt(stats.top_opening)} / ${fmt(stats.bottom_opening)} mm`],
+      ['Outer Ø', lengthLabel(stats.outer_diameter)],
+      ['Inner Ø', lengthLabel(stats.inner_diameter)],
+      ['Height', lengthLabel(stats.overall_height)],
+      [
+        'Openings',
+        `${displayLength(stats.top_opening)} / ${displayLength(stats.bottom_opening)} ${unitName()}`,
+      ],
       ['Mesh', `${stats.segments[0]} × ${stats.segments[1]}`],
-      ['Point spacing', `${fmt(stats.texel)} mm`],
+      ['Point spacing', lengthLabel(stats.texel)],
     ];
   }
   if (stats.has_stand) {
     rows.push([
       'Stand',
-      `${stats.stand === 'integrated' ? 'fused' : 'separate'} · ${fmt(stats.stand_height)} mm`,
+      `${stats.stand === 'integrated' ? 'fused' : 'separate'} · ${lengthLabel(stats.stand_height)}`,
     ]);
-    rows.push(['Assembled height', `${fmt(stats.assembled_height)} mm`]);
+    rows.push(['Assembled height', lengthLabel(stats.assembled_height)]);
   }
   if (stats.photo_texel !== null && stats.photo_texel !== undefined) {
-    rows.push(['Photo detail', `${fmt(stats.photo_texel)} mm/px`]);
+    rows.push(['Photo detail', `${displayLength(stats.photo_texel)} ${unitName()}/px`]);
     rows.push([
       'Export match',
       stats.resolution_capped ? 'capped for file size' : 'matches photo',
@@ -1378,6 +1472,10 @@ async function updateApp() {
 // Wiring
 // ---------------------------------------------------------------------------
 function wireEvents() {
+  document.querySelectorAll('#unit-switch button').forEach((button) => {
+    button.addEventListener('click', () => setUnits(button.dataset.unit));
+  });
+
   document.querySelectorAll('.tab').forEach((button) => {
     button.addEventListener('click', () => setTab(button.dataset.tab));
   });
@@ -1435,6 +1533,7 @@ async function boot() {
   renderSegments();
   renderToggles();
   renderOrnamentToggles();
+  refreshUnitSwitch();
   wireEvents();
 
   viewer = new OrnamentViewer(els.viewerHost);

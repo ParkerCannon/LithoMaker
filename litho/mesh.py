@@ -337,7 +337,11 @@ def _panel_footprint(settings: Settings) -> tuple[float, float, float, float]:
             py = 0.0
             nx = 0.0
             ny = -1.0
-        flare = settings.foot_depth if settings.base_height > 0.0 else 0.0
+        flare = (
+            settings.foot_depth
+            if settings.has_stand and settings.base_height > 0.0
+            else 0.0
+        )
         xs.extend([px + nx * settings.max_thickness, px - nx * flare])
         ys.extend([py + ny * settings.max_thickness, py - ny * flare])
     return (
@@ -732,7 +736,8 @@ def _panel_plinth_chamfer(settings: Settings) -> float:
     if chamfer <= 0.0:
         return 0.0
     half_x = settings.panel_width / 2.0 + settings.max_thickness
-    half_y = max(settings.foot_depth / 2.0, settings.max_thickness / 2.0)
+    foot = settings.foot_depth if settings.base_height > 0.0 else 0.0
+    half_y = max(foot / 2.0, settings.max_thickness / 2.0)
     base_x = half_x + settings.stand_flare
     base_y = half_y + settings.stand_flare
     chamfer = min(
@@ -767,8 +772,10 @@ def _build_panel(settings: Settings, image_map: ImageMap) -> Mesh:
         nx = np.zeros_like(uu)
         ny = -np.ones_like(uu)
 
-    if settings.base_height > 0.0:
-        flare = settings.foot_depth * np.clip(1.0 - zz / settings.base_height, 0.0, 1.0) ** 2
+    if settings.has_stand and settings.base_height > 0.0:
+        flare = settings.foot_depth * np.clip(
+            1.0 - zz / settings.base_height, 0.0, 1.0
+        )
     else:
         flare = np.zeros_like(zz)
 
