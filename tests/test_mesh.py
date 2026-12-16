@@ -84,8 +84,8 @@ def body_settings(body: str) -> Settings:
         panel_width=40.0,
         panel_height=50.0,
         panel_margin=4.0,
-        base_height=10.0,
-        foot_depth=18.0,
+        stand_height=10.0,
+        stand_depth=18.0,
         dome_height=26.0,
         curve_depth=8.0,
     )
@@ -134,7 +134,7 @@ def test_panel_bounds_cover_the_requested_face():
 
 @pytest.mark.parametrize("body", ["sphere", "dome", "flat", "curved"])
 def test_separate_stand_is_a_watertight_part(body):
-    settings = body_settings(body).model_copy(update={"stand": "separate"})
+    settings = body_settings(body).model_copy(update={"pedestal": "separate"})
     stand = build_stand(settings)
     assert stand is not None
     report = mesh_report(stand)
@@ -145,7 +145,7 @@ def test_separate_stand_is_a_watertight_part(body):
 
 @pytest.mark.parametrize("body", ["sphere", "dome", "flat", "curved"])
 def test_integrated_stand_stays_watertight(body):
-    settings = body_settings(body).model_copy(update={"stand": "integrated"})
+    settings = body_settings(body).model_copy(update={"pedestal": "integrated"})
     mesh = build_mesh(settings, make_map(settings))
     report = mesh_report(mesh)
     assert report["open_edges"] == 0
@@ -155,7 +155,7 @@ def test_integrated_stand_stays_watertight(body):
 
 @pytest.mark.parametrize("body", ["sphere", "dome", "flat", "curved"])
 def test_analytic_counts_include_the_integrated_stand(body):
-    settings = body_settings(body).model_copy(update={"stand": "integrated"})
+    settings = body_settings(body).model_copy(update={"pedestal": "integrated"})
     counts = mesh_counts(settings)
     mesh = build_mesh(settings, make_map(settings))
     assert counts["triangles"] == mesh.triangle_count
@@ -164,25 +164,25 @@ def test_analytic_counts_include_the_integrated_stand(body):
 
 @pytest.mark.parametrize("body", ["sphere", "dome"])
 def test_integrated_stand_extends_below_the_body(body):
-    settings = body_settings(body).model_copy(update={"stand": "integrated"})
+    settings = body_settings(body).model_copy(update={"pedestal": "integrated"})
     plain = body_settings(body)
     mesh = build_mesh(settings, make_map(settings))
     body_mesh = build_mesh(plain, make_map(plain))
     assert mesh.positions[:, 2].min() == pytest.approx(
-        body_mesh.positions[:, 2].min() - settings.stand_height
+        body_mesh.positions[:, 2].min() - settings.pedestal_height
     )
 
 
 def test_integrated_panel_stand_extends_below_the_plinth():
-    settings = body_settings("flat").model_copy(update={"stand": "integrated"})
+    settings = body_settings("flat").model_copy(update={"pedestal": "integrated"})
     mesh = build_mesh(settings, make_map(settings))
-    assert mesh.positions[:, 2].min() == pytest.approx(-settings.stand_height)
+    assert mesh.positions[:, 2].min() == pytest.approx(-settings.pedestal_height)
     assert mesh.positions[:, 2].max() == pytest.approx(settings.panel_total_height)
 
 
 def test_stand_is_none_when_not_requested():
     assert build_stand(body_settings("sphere")) is None
-    integrated = body_settings("sphere").model_copy(update={"stand": "integrated"})
+    integrated = body_settings("sphere").model_copy(update={"pedestal": "integrated"})
     assert build_stand(integrated) is None
 
 
@@ -190,14 +190,14 @@ def test_stand_is_none_when_not_requested():
 @pytest.mark.parametrize(
     "tuning",
     [
-        {"stand_flare": 0.0, "stand_chamfer": 0.0},
-        {"stand_flare": 4.0, "stand_chamfer": 1.0},
-        {"stand_flare": 8.0, "stand_chamfer": 2.5},
+        {"pedestal_flare": 0.0, "pedestal_chamfer": 0.0},
+        {"pedestal_flare": 4.0, "pedestal_chamfer": 1.0},
+        {"pedestal_flare": 8.0, "pedestal_chamfer": 2.5},
     ],
 )
 def test_separate_stand_tuning_stays_watertight(body, tuning):
     settings = body_settings(body).model_copy(
-        update={"stand": "separate", "stand_height": 14.0, **tuning}
+        update={"pedestal": "separate", "pedestal_height": 14.0, **tuning}
     )
     stand = build_stand(settings)
     report = mesh_report(stand)
@@ -210,10 +210,10 @@ def test_separate_stand_tuning_stays_watertight(body, tuning):
 def test_integrated_stand_chamfer_matches_analytic_counts(body):
     settings = body_settings(body).model_copy(
         update={
-            "stand": "integrated",
-            "stand_height": 14.0,
-            "stand_flare": 3.0,
-            "stand_chamfer": 2.0,
+            "pedestal": "integrated",
+            "pedestal_height": 14.0,
+            "pedestal_flare": 3.0,
+            "pedestal_chamfer": 2.0,
         }
     )
     counts = mesh_counts(settings)
@@ -228,10 +228,10 @@ def test_integrated_stand_chamfer_matches_analytic_counts(body):
 @pytest.mark.parametrize("body", ["sphere", "dome", "flat", "curved"])
 def test_flare_widens_the_stand_base(body):
     narrow = body_settings(body).model_copy(
-        update={"stand": "separate", "stand_flare": 0.0}
+        update={"pedestal": "separate", "pedestal_flare": 0.0}
     )
     wide = body_settings(body).model_copy(
-        update={"stand": "separate", "stand_flare": 6.0}
+        update={"pedestal": "separate", "pedestal_flare": 6.0}
     )
     narrow_mesh = build_stand(narrow)
     wide_mesh = build_stand(wide)
@@ -243,18 +243,18 @@ def test_flare_widens_the_stand_base(body):
 def test_explicit_plinth_is_respected_but_keeps_a_wall():
     small = body_settings("flat").model_copy(
         update={
-            "stand": "separate",
-            "stand_plinth_width": 1.0,
-            "stand_plinth_depth": 1.0,
-            "stand_flare": 0.0,
+            "pedestal": "separate",
+            "pedestal_plinth_width": 1.0,
+            "pedestal_plinth_depth": 1.0,
+            "pedestal_flare": 0.0,
         }
     )
     large = body_settings("flat").model_copy(
         update={
-            "stand": "separate",
-            "stand_plinth_width": 80.0,
-            "stand_plinth_depth": 60.0,
-            "stand_flare": 0.0,
+            "pedestal": "separate",
+            "pedestal_plinth_width": 80.0,
+            "pedestal_plinth_depth": 60.0,
+            "pedestal_flare": 0.0,
         }
     )
     small_mesh = build_stand(small)
@@ -267,9 +267,9 @@ def test_explicit_plinth_is_respected_but_keeps_a_wall():
 
 def test_deeper_pocket_removes_material():
     shallow = body_settings("flat").model_copy(
-        update={"stand": "separate", "stand_height": 12.0, "stand_pocket_depth": 0.0}
+        update={"pedestal": "separate", "pedestal_height": 12.0, "pedestal_pocket_depth": 0.0}
     )
     deep = body_settings("flat").model_copy(
-        update={"stand": "separate", "stand_height": 12.0, "stand_pocket_depth": 6.0}
+        update={"pedestal": "separate", "pedestal_height": 12.0, "pedestal_pocket_depth": 6.0}
     )
     assert build_stand(deep).volume() < build_stand(shallow).volume()

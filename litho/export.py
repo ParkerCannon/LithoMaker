@@ -15,28 +15,28 @@ from .stl import CALIBRATION_THICKNESSES, calibration_stl_bytes, mesh_to_stl_byt
 
 def stand_notes(settings: Settings) -> list[str]:
     """Human-readable stand description, empty when no stand is selected."""
-    if settings.stand == "none":
+    if settings.pedestal == "none":
         return []
     lines = [
         "Stand",
         "-----",
-        f"Mode:                {settings.stand}",
-        f"Stand height:        {settings.stand_height:.1f} mm",
-        f"Stand margin:        {settings.stand_margin:.1f} mm",
-        f"Fit clearance:       {settings.stand_clearance:.1f} mm",
-        f"Pedestal flare:      {settings.stand_flare:.1f} mm",
-        f"Edge chamfer:        {settings.stand_chamfer:.1f} mm",
-        f"Seat depth:          {settings.stand_seat_depth:.1f} mm",
+        f"Mode:                {settings.pedestal}",
+        f"Pedestal height:        {settings.pedestal_height:.1f} mm",
+        f"Pedestal lip:        {settings.pedestal_lip:.1f} mm",
+        f"Fit clearance:       {settings.pedestal_clearance:.1f} mm",
+        f"Pedestal flare:      {settings.pedestal_flare:.1f} mm",
+        f"Pedestal chamfer:        {settings.pedestal_chamfer:.1f} mm",
+        f"Seat depth:          {settings.pedestal_seat_depth:.1f} mm",
     ]
-    if settings.stand == "separate" and settings.is_panel:
+    if settings.pedestal == "separate" and settings.is_panel:
         width = (
-            f"{settings.stand_plinth_width:.1f} mm"
-            if settings.stand_plinth_width > 0.0
+            f"{settings.pedestal_plinth_width:.1f} mm"
+            if settings.pedestal_plinth_width > 0.0
             else "auto"
         )
         depth = (
-            f"{settings.stand_plinth_depth:.1f} mm"
-            if settings.stand_plinth_depth > 0.0
+            f"{settings.pedestal_plinth_depth:.1f} mm"
+            if settings.pedestal_plinth_depth > 0.0
             else "auto"
         )
         lines.append(f"Plinth footprint:    {width} x {depth}")
@@ -44,7 +44,7 @@ def stand_notes(settings: Settings) -> list[str]:
     if settings.is_panel:
         lines += [
             "The stand is a rectangular plinth with a locating pocket sized to",
-            f"the foot. Drop the plaque {settings.stand_seat_depth:.1f} mm into the pocket;",
+            f"the foot. Drop the plaque {settings.pedestal_seat_depth:.1f} mm into the pocket;",
             "the pocket walls keep it upright.",
         ]
     else:
@@ -56,7 +56,7 @@ def stand_notes(settings: Settings) -> list[str]:
     lines += [
         "",
         "The stand is a separate part (stand.stl); print it flat on its base."
-        if settings.stand == "separate"
+        if settings.pedestal == "separate"
         else "The stand is fused into ornament.stl; no separate part is needed.",
     ]
     return lines
@@ -68,7 +68,7 @@ def print_notes(settings: Settings) -> str:
     body = settings.body
 
     if settings.is_panel:
-        has_foot = settings.has_stand and settings.base_height > 0.0
+        has_foot = settings.has_pedestal and settings.stand_height > 0.0
         if has_foot:
             orientation = [
                 "Print orientation:   flat foot on the bed, photo facing forward.",
@@ -81,8 +81,8 @@ def print_notes(settings: Settings) -> str:
                 f"Panel width:         {settings.panel_width:.1f} mm",
                 f"Ornament height:     {settings.ornament_height:.1f} mm",
                 f"Photo opening:       {settings.panel_inner_width:.1f} x {settings.panel_inner_height:.1f} mm",
-                f"Foot depth:          {settings.foot_depth:.1f} mm",
-                f"Foot height:         {settings.base_height:.1f} mm",
+                f"Stand depth:          {settings.stand_depth:.1f} mm",
+                f"Stand height:         {settings.stand_height:.1f} mm",
                 f"Curve sagitta:       {settings.curve_depth:.1f} mm",
             ]
         else:
@@ -100,7 +100,7 @@ def print_notes(settings: Settings) -> str:
                 f"Panel depth:         {settings.max_thickness:.1f} mm",
                 f"Curve sagitta:       {settings.curve_depth:.1f} mm",
             ]
-        if settings.has_stand:
+        if settings.has_pedestal:
             dimensions.append(
                 f"Assembled height:    {settings.assembled_height:.1f} mm"
             )
@@ -124,7 +124,7 @@ def print_notes(settings: Settings) -> str:
             f"Top opening:         {settings.top_hole:.1f} mm",
             f"Bottom opening:      {settings.bottom_hole:.1f} mm",
         ]
-        if settings.has_stand:
+        if settings.has_pedestal:
             dimensions.append(
                 f"Assembled height:    {settings.assembled_height:.1f} mm"
             )
@@ -150,7 +150,7 @@ def print_notes(settings: Settings) -> str:
             f"Top opening:         {settings.top_hole:.1f} mm",
             f"Bottom opening:      {settings.bottom_hole:.1f} mm",
         ]
-        if settings.has_stand:
+        if settings.has_pedestal:
             dimensions.append(
                 f"Assembled height:    {settings.assembled_height:.1f} mm"
             )
@@ -178,7 +178,7 @@ def print_notes(settings: Settings) -> str:
         f"Mesh point spacing:  {settings.texel:.3f} mm",
         *dimensions,
         "",
-        *([*stand_notes(settings), ""] if settings.has_stand else []),
+        *([*stand_notes(settings), ""] if settings.has_pedestal else []),
         "Thickness calibration coupon (separate file, optional):",
         "Eight 12 x 12 mm tiles, left to right, are",
         ", ".join(f"{t:.1f}" for t in CALIBRATION_THICKNESSES),
@@ -205,20 +205,21 @@ def build_export_zip(settings: Settings, image_map: ImageMap, source_name: str =
     stand = build_stand(mesh_settings)
 
     text = settings_text(mesh_settings)
+    text += (
+        "\nMesh resolution\n"
+        "---------------\n"
+        f"Detail mode:         {plan.mode}\n"
+        f"Requested spacing:   {plan.requested_texel:.3f} mm\n"
+        f"Export spacing:      {plan.texel:.3f} mm\n"
+    )
     if plan.photo_texel is not None:
-        status = (
-            "matched to photo detail"
-            if plan.matched
-            else "capped to keep the STL manageable"
-        )
-        text += (
-            "\nMesh resolution\n"
-            "---------------\n"
-            f"Requested maximum:   {plan.requested_texel:.3f} mm\n"
-            f"Export spacing:      {plan.texel:.3f} mm\n"
-            f"Photo detail:        {plan.photo_texel:.3f} mm/px\n"
-            f"Status:              {status}\n"
-        )
+        text += f"Photo detail:        {plan.photo_texel:.3f} mm/px\n"
+    status = "matched"
+    if plan.budget_capped:
+        status = "capped to keep the STL manageable"
+    elif plan.map_capped:
+        status = "limited by the photo map resolution"
+    text += f"Status:              {status}\n"
 
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:

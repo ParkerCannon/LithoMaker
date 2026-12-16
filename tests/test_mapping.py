@@ -67,7 +67,7 @@ def test_photo_orientation_is_upright_and_not_mirrored():
 
 
 def test_front_only_ignores_the_back():
-    s = Settings(placement="front", edge_softness=0.0)
+    s = Settings(placement="front", edge_feather=0.0)
     image_map = prepare_map(quadrant_image(), s)
     back = np.array([[0.0, 1.0, 0.0]])
     lum, cover = sample_photo(back, s, image_map)
@@ -76,7 +76,7 @@ def test_front_only_ignores_the_back():
 
 
 def test_front_back_covers_the_back():
-    s = Settings(placement="front_back", edge_softness=0.0)
+    s = Settings(placement="front_back", edge_feather=0.0)
     image_map = prepare_map(quadrant_image(), s)
     back = np.array([[0.0, 1.0, 0.0]])
     _, cover = sample_photo(back, s, image_map)
@@ -101,8 +101,8 @@ def test_roll_rotates_the_photo():
     img = Image.new("L", (200, 200), 255)
     ImageDraw.Draw(img).rectangle([0, 0, 199, 99], fill=0)  # top half black
 
-    plain = Settings(roll=0, edge_softness=0.0)
-    rolled = Settings(roll=90, edge_softness=0.0)
+    plain = Settings(roll=0, edge_feather=0.0)
+    rolled = Settings(roll=90, edge_feather=0.0)
     map_plain = prepare_map(img, plain)
     map_rolled = prepare_map(img, rolled)
 
@@ -116,7 +116,7 @@ def test_full_360_equirect_covers_every_longitude():
         placement="full",
         picture_width=360,
         picture_height=180,
-        edge_softness=0.0,
+        edge_feather=0.0,
     )
     image_map = prepare_map(Image.new("L", (360, 180), 128), s)
     dirs, _ = equirect_directions(48, 24)
@@ -140,9 +140,9 @@ def plaque_settings(**overrides) -> Settings:
         panel_width=80.0,
         panel_height=100.0,
         panel_margin=6.0,
-        base_height=14.0,
-        foot_depth=28.0,
-        edge_softness=0.0,
+        stand_height=14.0,
+        stand_depth=28.0,
+        edge_feather=0.0,
     )
     base.update(overrides)
     return Settings(**base)
@@ -151,7 +151,7 @@ def plaque_settings(**overrides) -> Settings:
 def panel_thickness_at(settings: Settings, image_map, fx: float, fy: float) -> float:
     """Sample the plaque face at normalised photo coords (fx, fy)."""
     z_center = (
-        settings.base_height
+        settings.stand_height
         + settings.panel_margin
         + settings.panel_inner_height / 2.0
     )

@@ -93,8 +93,8 @@ def plaque_settings() -> Settings:
         panel_width=40.0,
         panel_height=50.0,
         panel_margin=4.0,
-        base_height=10.0,
-        foot_depth=18.0,
+        stand_height=10.0,
+        stand_depth=18.0,
     )
 
 
@@ -103,12 +103,12 @@ def test_print_notes_describe_each_body():
     assert "Body:                flat" in panel
     assert "Panel width:" in panel
     assert "Panel depth:" in panel
-    assert "Foot depth:" not in panel
+    assert "Stand depth:" not in panel
     assert "Dome height:" not in panel
 
-    footed = print_notes(plaque_settings().model_copy(update={"stand": "integrated"}))
-    assert "Foot depth:" in footed
-    assert "Foot height:" in footed
+    footed = print_notes(plaque_settings().model_copy(update={"pedestal": "integrated"}))
+    assert "Stand depth:" in footed
+    assert "Stand height:" in footed
 
     dome = print_notes(Settings(body="dome", texel=2.0))
     assert "Body:                dome" in dome
@@ -135,7 +135,7 @@ def test_curved_plaque_export_is_a_complete_zip():
 
 
 def test_separate_stand_adds_stand_stl():
-    settings = Settings(stand="separate", diameter=30.0, texel=2.0)
+    settings = Settings(pedestal="separate", diameter=30.0, texel=2.0)
     image_map = prepare_map(Image.new("L", (64, 64), 128), settings)
     payload = build_export_zip(settings, image_map)
     with zipfile.ZipFile(io.BytesIO(payload)) as zf:
@@ -150,7 +150,7 @@ def test_separate_stand_adds_stand_stl():
 
 
 def test_integrated_stand_is_fused_into_the_ornament():
-    settings = Settings(stand="integrated", diameter=30.0, texel=2.0)
+    settings = Settings(pedestal="integrated", diameter=30.0, texel=2.0)
     image_map = prepare_map(Image.new("L", (64, 64), 128), settings)
     payload = build_export_zip(settings, image_map)
     with zipfile.ZipFile(io.BytesIO(payload)) as zf:
@@ -161,28 +161,28 @@ def test_integrated_stand_is_fused_into_the_ornament():
 
 
 def test_print_notes_describe_each_stand_mode():
-    separate = print_notes(Settings(stand="separate"))
+    separate = print_notes(Settings(pedestal="separate"))
     assert "Stand" in separate
     assert "separate part (stand.stl)" in separate
     assert "Seat depth:" in separate
 
-    integrated = print_notes(Settings(stand="integrated"))
+    integrated = print_notes(Settings(pedestal="integrated"))
     assert "fused into ornament.stl" in integrated
     assert "Assembled height:" in integrated
 
-    assert "Stand\n" not in print_notes(Settings(stand="none"))
+    assert "Stand\n" not in print_notes(Settings(pedestal="none"))
 
 
 def test_stand_notes_describe_tuning():
     settings = plaque_settings().model_copy(
         update={
-            "stand": "separate",
-            "stand_flare": 3.0,
-            "stand_chamfer": 1.5,
-            "stand_plinth_width": 60.0,
+            "pedestal": "separate",
+            "pedestal_flare": 3.0,
+            "pedestal_chamfer": 1.5,
+            "pedestal_plinth_width": 60.0,
         }
     )
     notes = print_notes(settings)
     assert "Pedestal flare:      3.0 mm" in notes
-    assert "Edge chamfer:        1.5 mm" in notes
+    assert "Pedestal chamfer:        1.5 mm" in notes
     assert "Plinth footprint:    60.0 mm x auto" in notes

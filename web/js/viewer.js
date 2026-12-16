@@ -8,12 +8,12 @@ function panelTotalHeight(s) {
   if (s.panel_total_height !== undefined && s.panel_total_height !== null) {
     return s.panel_total_height;
   }
-  const foot = s.stand && s.stand !== 'none' ? s.base_height || 0 : 0;
+  const foot = s.pedestal && s.pedestal !== 'none' ? s.pedestal_height || 0 : 0;
   return foot + (s.panel_height || 0);
 }
 
 function panelHasFoot(s) {
-  return Boolean(s && s.stand && s.stand !== 'none' && s.base_height > 0);
+  return Boolean(s && s.pedestal && s.pedestal !== 'none' && s.pedestal_height > 0);
 }
 
 /**
@@ -82,7 +82,7 @@ export class OrnamentViewer {
       metalness: 0.02,
       side: THREE.DoubleSide,
     });
-    this.standMat = new THREE.MeshStandardMaterial({
+    this.pedestalMat = new THREE.MeshStandardMaterial({
       color: 0xe6dfd2,
       roughness: 0.72,
       metalness: 0.02,
@@ -148,18 +148,18 @@ export class OrnamentViewer {
     const s = this.settings;
     if (!s) return 0;
     if (s.body === 'flat' || s.body === 'curved') {
-      const seat = s.stand_pocket_depth > 0 ? s.stand_pocket_depth : 1.2;
-      return Math.max(0, Math.min(seat, s.stand_height - 1.0));
+      const seat = s.pedestal_pocket_depth > 0 ? s.pedestal_pocket_depth : 1.2;
+      return Math.max(0, Math.min(seat, s.pedestal_height - 1.0));
     }
     if (s.bottom_collar <= 0) return 0;
-    return Math.max(0, Math.min(s.bottom_collar, s.stand_height - 1.5));
+    return Math.max(0, Math.min(s.bottom_collar, s.pedestal_height - 1.5));
   }
 
   _standChamfer(top, bottom, hole, innerTop, integrated) {
     const s = this.settings;
-    let chamfer = s.stand_chamfer || 0;
+    let chamfer = s.pedestal_chamfer || 0;
     if (chamfer <= 0) return 0;
-    let limit = 0.3 * s.stand_height;
+    let limit = 0.3 * s.pedestal_height;
     if (!integrated) {
       limit = Math.min(limit, 0.4 * Math.max(0, top - innerTop));
     }
@@ -177,7 +177,7 @@ export class OrnamentViewer {
       dims = {
         extent: Math.max(s.panel_width, height),
         height,
-        depth: Math.max(s.foot_depth, s.max_thickness),
+        depth: Math.max(s.stand_depth, s.max_thickness),
         targetZ: height * 0.55,
       };
     } else {
@@ -190,9 +190,9 @@ export class OrnamentViewer {
       }
     }
 
-    if (s.stand && s.stand !== 'none') {
+    if (s.pedestal && s.pedestal !== 'none') {
       const drop =
-        s.stand === 'integrated' ? s.stand_height : s.stand_height - this._seatDepth();
+        s.pedestal === 'integrated' ? s.pedestal_height : s.pedestal_height - this._seatDepth();
       dims.height += drop;
       dims.extent = Math.max(dims.extent, dims.height);
       dims.targetZ -= drop / 2;
@@ -251,14 +251,14 @@ export class OrnamentViewer {
 
   _buildStand() {
     const s = this.settings;
-    if (!s || !s.stand || s.stand === 'none') return;
-    const integrated = s.stand === 'integrated';
+    if (!s || !s.pedestal || s.pedestal === 'none') return;
+    const integrated = s.pedestal === 'integrated';
     if (this._isPanel()) this._buildPanelStand(integrated);
     else this._buildRevolutionStand(integrated);
   }
 
   _addStandMesh(geometry, z) {
-    const mesh = new THREE.Mesh(geometry, this.standMat);
+    const mesh = new THREE.Mesh(geometry, this.pedestalMat);
     if (z !== undefined) mesh.position.z = z;
     this.group.add(mesh);
     return mesh;
@@ -278,21 +278,21 @@ export class OrnamentViewer {
     const R = s.diameter / 2;
     const hole = s.bottom_hole / 2;
     const collar = hole + s.collar_wall;
-    const flare = s.stand_flare || 0;
+    const flare = s.pedestal_flare || 0;
     if (integrated) {
-      const top = this._revolutionContact() + Math.max(s.stand_margin, 2);
+      const top = this._revolutionContact() + Math.max(s.pedestal_margin, 2);
       return { hole, socket: top, top, bottom: top + flare };
     }
-    const socket = collar + s.stand_clearance;
+    const socket = collar + s.pedestal_clearance;
     const contact = s.body === 'dome' ? R : socket;
-    const top = Math.max(contact + s.stand_margin, socket + 1.2);
+    const top = Math.max(contact + s.pedestal_margin, socket + 1.2);
     return { hole, socket, top, bottom: top + flare };
   }
 
   _buildRevolutionStand(integrated) {
     const s = this.settings;
     const { hole, socket, top, bottom } = this._standRadii(integrated);
-    const H = s.stand_height;
+    const H = s.pedestal_height;
     const seat = integrated ? 0 : this._seatDepth();
     const zBottom = this._bodyBottom();
     const zTop = integrated ? zBottom : zBottom + seat;
@@ -364,7 +364,7 @@ export class OrnamentViewer {
     const s = this.settings;
     const W = s.panel_width;
     const curve = s.body === 'curved' ? Math.max(0, s.curve_depth) : 0;
-    const flare = panelHasFoot(s) ? s.foot_depth : 0;
+    const flare = panelHasFoot(s) ? s.stand_depth : 0;
     let radius = 0;
     let halfAngle = 0;
     if (curve > 1e-6) {
@@ -411,16 +411,16 @@ export class OrnamentViewer {
 
   _panelPlinthChamfer() {
     const s = this.settings;
-    let chamfer = s.stand_chamfer || 0;
+    let chamfer = s.pedestal_chamfer || 0;
     if (chamfer <= 0) return 0;
     const halfX = s.panel_width / 2 + s.max_thickness;
     const halfY = Math.max(
-      panelHasFoot(s) ? s.foot_depth / 2 : 0,
+      panelHasFoot(s) ? s.stand_depth / 2 : 0,
       s.max_thickness / 2
     );
-    const baseX = halfX + (s.stand_flare || 0);
-    const baseY = halfY + (s.stand_flare || 0);
-    chamfer = Math.min(chamfer, 0.3 * s.stand_height, 0.4 * Math.min(baseX, baseY));
+    const baseX = halfX + (s.pedestal_flare || 0);
+    const baseY = halfY + (s.pedestal_flare || 0);
+    chamfer = Math.min(chamfer, 0.3 * s.pedestal_height, 0.4 * Math.min(baseX, baseY));
     return chamfer >= 0.05 ? chamfer : 0;
   }
 
@@ -431,8 +431,8 @@ export class OrnamentViewer {
     const W = s.panel_width;
     const thickness = Math.max(0.6, s.base_thickness);
     const curve = s.body === 'curved' ? Math.max(0, s.curve_depth) : 0;
-    const footFlare = panelHasFoot(s) ? s.foot_depth : 0;
-    const H = s.stand_height;
+    const footFlare = panelHasFoot(s) ? s.stand_depth : 0;
+    const H = s.pedestal_height;
     let radius = 0;
     let halfAngle = 0;
     if (curve > 1e-6) {
@@ -473,7 +473,7 @@ export class OrnamentViewer {
     const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
     const halfX = Math.max(1e-6, (Math.max(...xs) - Math.min(...xs)) / 2);
     const halfY = Math.max(1e-6, (Math.max(...ys) - Math.min(...ys)) / 2);
-    const flare = s.stand_flare || 0;
+    const flare = s.pedestal_flare || 0;
     const baseX = halfX + flare;
     const baseY = halfY + flare;
     const chamfer = Math.min(
@@ -603,29 +603,29 @@ export class OrnamentViewer {
   _buildPanelStand(integrated) {
     const s = this.settings;
     const fp = this._panelFootprint();
-    const H = s.stand_height;
+    const H = s.pedestal_height;
 
     if (integrated) {
       this._addStandMesh(this._panelPlinthGeometry());
       return;
     }
 
-    const clearance = s.stand_clearance;
+    const clearance = s.pedestal_clearance;
     const pocketW = fp.width + 2 * clearance;
     const pocketD = fp.depth + 2 * clearance;
-    const autoW = pocketW + 2 * s.stand_margin;
-    const autoD = pocketD + 2 * s.stand_margin;
+    const autoW = pocketW + 2 * s.pedestal_margin;
+    const autoD = pocketD + 2 * s.pedestal_margin;
     const outerW = Math.max(
-      s.stand_plinth_width > 0 ? s.stand_plinth_width : autoW,
+      s.pedestal_plinth_width > 0 ? s.pedestal_plinth_width : autoW,
       pocketW + 3
     );
     const outerD = Math.max(
-      s.stand_plinth_depth > 0 ? s.stand_plinth_depth : autoD,
+      s.pedestal_plinth_depth > 0 ? s.pedestal_plinth_depth : autoD,
       pocketD + 3
     );
     const seat = this._seatDepth();
-    const flare = s.stand_flare || 0;
-    let chamfer = s.stand_chamfer || 0;
+    const flare = s.pedestal_flare || 0;
+    let chamfer = s.pedestal_chamfer || 0;
     if (chamfer > 0) {
       chamfer = Math.min(
         chamfer,
@@ -839,7 +839,7 @@ export class OrnamentViewer {
           ny = -1;
         }
         const flare = panelHasFoot(s)
-          ? s.foot_depth * Math.max(0, 1 - z / s.base_height)
+          ? s.stand_depth * Math.max(0, 1 - z / s.pedestal_height)
           : 0;
 
         front.push(px + nx * thickness, py + ny * thickness, z);
@@ -994,9 +994,9 @@ export class OrnamentViewer {
       this.rimMat.color.set(0x6b4e2f);
       this.rimMat.emissive.set(0xffb765);
       this.rimMat.emissiveIntensity = 0.25;
-      this.standMat.color.set(0x3a2f24);
-      this.standMat.emissive.set(0xffb765);
-      this.standMat.emissiveIntensity = 0.05;
+      this.pedestalMat.color.set(0x3a2f24);
+      this.pedestalMat.emissive.set(0xffb765);
+      this.pedestalMat.emissiveIntensity = 0.05;
       this.ambient.intensity = 0.28;
       this.key.intensity = 0.35;
       this.fill.intensity = 0.12;
@@ -1021,9 +1021,9 @@ export class OrnamentViewer {
       this.rimMat.color.set(0xf7f3ec);
       this.rimMat.emissive.set(0x000000);
       this.rimMat.emissiveIntensity = 0;
-      this.standMat.color.set(0xe6dfd2);
-      this.standMat.emissive.set(0x000000);
-      this.standMat.emissiveIntensity = 0;
+      this.pedestalMat.color.set(0xe6dfd2);
+      this.pedestalMat.emissive.set(0x000000);
+      this.pedestalMat.emissiveIntensity = 0;
       this.ambient.intensity = 1.35;
       this.key.intensity = 2.4;
       this.fill.intensity = 0.75;
@@ -1035,7 +1035,7 @@ export class OrnamentViewer {
       this.bodyMat,
       this.collarMat,
       this.rimMat,
-      this.standMat,
+      this.pedestalMat,
     ]) {
       material.needsUpdate = true;
     }

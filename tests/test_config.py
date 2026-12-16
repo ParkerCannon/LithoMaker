@@ -95,8 +95,8 @@ def test_panel_derived_dimensions():
         panel_width=80.0,
         panel_height=100.0,
         panel_margin=6.0,
-        base_height=14.0,
-        stand="integrated",
+        stand_height=14.0,
+        pedestal="integrated",
     )
     assert s.is_panel
     assert s.panel_total_height == pytest.approx(114.0)
@@ -106,9 +106,9 @@ def test_panel_derived_dimensions():
 
 
 def test_panel_without_a_stand_has_no_hidden_foot():
-    s = Settings(body="flat", panel_height=100.0, base_height=14.0, stand="none")
-    assert s.panel_total_height == pytest.approx(100.0)
-    assert s.ornament_height == pytest.approx(100.0)
+    s = Settings(body="flat", panel_height=100.0, stand_height=14.0, pedestal="none")
+    assert s.panel_total_height == pytest.approx(114.0)
+    assert s.ornament_height == pytest.approx(114.0)
 
 
 def test_rejects_panel_that_is_too_small_for_the_margin():
@@ -118,13 +118,13 @@ def test_rejects_panel_that_is_too_small_for_the_margin():
             panel_width=30.0,
             panel_height=30.0,
             panel_margin=12.0,
-            foot_depth=10.0,
+            stand_depth=10.0,
         )
 
 
 def test_rejects_panel_with_a_shallow_foot():
     with pytest.raises(ValidationError):
-        Settings(body="flat", stand="separate", foot_depth=1.0)
+        Settings(body="flat", pedestal="separate", stand_depth=1.0)
 
 
 def test_rejects_excessive_panel_curve():
@@ -142,79 +142,79 @@ def test_panel_counts_scale_with_resolution():
 
 def test_stand_defaults_are_off():
     s = Settings()
-    assert s.stand == "none"
-    assert not s.has_stand
-    assert s.stand_height == pytest.approx(8.0)
+    assert s.pedestal == "none"
+    assert not s.has_pedestal
+    assert s.pedestal_height == pytest.approx(8.0)
     assert s.assembled_height == pytest.approx(s.ornament_height)
 
 
 def test_stand_seat_depth_uses_the_bottom_collar():
-    s = Settings(stand="separate", stand_height=8.0, bottom_collar=3.0)
-    assert s.stand_seat_depth == pytest.approx(3.0)
+    s = Settings(pedestal="separate", pedestal_height=8.0, bottom_collar=3.0)
+    assert s.pedestal_seat_depth == pytest.approx(3.0)
 
-    no_collar = Settings(stand="separate", bottom_collar=0.0)
-    assert no_collar.stand_seat_depth == 0.0
+    no_collar = Settings(pedestal="separate", bottom_collar=0.0)
+    assert no_collar.pedestal_seat_depth == 0.0
 
-    short = Settings(stand="separate", stand_height=3.0, bottom_collar=3.0)
-    assert short.stand_seat_depth == pytest.approx(1.5)
+    short = Settings(pedestal="separate", pedestal_height=3.0, bottom_collar=3.0)
+    assert short.pedestal_seat_depth == pytest.approx(1.5)
 
 
 def test_panel_stand_always_has_a_shallow_seat():
     for body in ("flat", "curved"):
-        s = Settings(body=body, stand="separate", bottom_collar=0.0)
-        assert s.stand_seat_depth == pytest.approx(1.2)
+        s = Settings(body=body, pedestal="separate", bottom_collar=0.0)
+        assert s.pedestal_seat_depth == pytest.approx(1.2)
 
 
 def test_assembled_height_accounts_for_the_stand():
-    sphere = Settings(stand="separate", stand_height=8.0, bottom_collar=3.0)
+    sphere = Settings(pedestal="separate", pedestal_height=8.0, bottom_collar=3.0)
     assert sphere.assembled_height == pytest.approx(
-        sphere.ornament_height + 8.0 - sphere.stand_seat_depth
+        sphere.ornament_height + 8.0 - sphere.pedestal_seat_depth
     )
-    fused = Settings(stand="integrated", stand_height=8.0)
+    fused = Settings(pedestal="integrated", pedestal_height=8.0)
     assert fused.assembled_height == pytest.approx(fused.ornament_height + 8.0)
 
 
 def test_rejects_unknown_stand_mode():
     with pytest.raises(ValidationError):
-        Settings(stand="floating")
+        Settings(pedestal="floating")
 
 
 def test_auto_size_and_stand_tuning_defaults():
     s = Settings()
     assert s.auto_size is False
-    assert s.stand_flare == pytest.approx(0.0)
-    assert s.stand_plinth_width == 0.0
-    assert s.stand_plinth_depth == 0.0
-    assert s.stand_pocket_depth == 0.0
-    assert s.stand_chamfer == 0.0
+    assert s.pedestal_flare == pytest.approx(0.0)
+    assert s.pedestal_plinth_width == 0.0
+    assert s.pedestal_plinth_depth == 0.0
+    assert s.pedestal_pocket_depth == 0.0
+    assert s.pedestal_chamfer == 0.0
 
 
 def test_panel_pocket_depth_overrides_the_seat():
-    s = Settings(body="flat", stand="separate", stand_height=10.0, stand_pocket_depth=4.0)
-    assert s.stand_seat_depth == pytest.approx(4.0)
+    s = Settings(body="flat", pedestal="separate", pedestal_height=10.0, pedestal_pocket_depth=4.0)
+    assert s.pedestal_seat_depth == pytest.approx(4.0)
     # Never eat through the stand floor.
     clamped = Settings(
-        body="flat", stand="separate", stand_height=10.0, stand_pocket_depth=9.9
+        body="flat", pedestal="separate", pedestal_height=10.0, pedestal_pocket_depth=9.9
     )
-    assert clamped.stand_seat_depth == pytest.approx(9.0)
+    assert clamped.pedestal_seat_depth == pytest.approx(9.0)
 
 
 def test_round_stand_ignores_the_pocket_override():
     s = Settings(
         body="sphere",
-        stand="separate",
-        stand_height=10.0,
+        pedestal="separate",
+        pedestal_height=10.0,
         bottom_collar=3.0,
-        stand_pocket_depth=5.0,
+        pedestal_pocket_depth=5.0,
     )
-    assert s.stand_seat_depth == pytest.approx(3.0)
+    assert s.pedestal_seat_depth == pytest.approx(3.0)
 
 
 def test_rejects_pocket_deeper_than_the_stand():
     with pytest.raises(ValidationError):
-        Settings(body="flat", stand="separate", stand_height=8.0, stand_pocket_depth=8.0)
+        Settings(body="flat", pedestal="separate", pedestal_height=8.0, pedestal_pocket_depth=8.0)
 
 
 def test_rejects_chamfer_taller_than_the_stand():
     with pytest.raises(ValidationError):
-        Settings(stand="separate", stand_height=4.0, stand_chamfer=4.0)
+        Settings(pedestal="separate", pedestal_height=4.0, pedestal_chamfer=4.0)

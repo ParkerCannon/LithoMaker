@@ -18,6 +18,8 @@ from PIL import Image, ImageOps
 from .config import LayerSpec, Settings
 
 CANVAS_LONG_SIDE = 1400
+MAX_CANVAS_LONG_SIDE = 4096
+MAX_CANVAS_PIXELS = 8_000_000
 
 
 @dataclass(frozen=True)
@@ -60,18 +62,76 @@ def load_source(data: bytes) -> Image.Image:
     return img.convert("L")
 
 
-def _canvas_size(settings: Settings) -> tuple[int, int]:
+def patch_mm(settings: Settings) -> tuple[float, float]:
+    """Physical width/height covered by the photo map, in millimetres."""
+    if settings.is_panel:
+        return settings.panel_inner_width, settings.panel_inner_height
+    radius = settings.diameter / 2.0
+    return (
+        math.radians(settings.picture_width) * radius,
+        math.radians(settings.picture_height) * radius,
+    )
+
+
+def placed_pixel_pitch(
+    settings: Settings,
+    width: int,
+    height: int,
+    fit: str | None = None,
+    scale: float | None = None,
+) -> float:
+    """Millimetres per source pixel at the photo's placed size."""
+    patch_w, patch_h = patch_mm(settings)
+    width = max(1, int(width))
+    height = max(1, int(height))
+    fit = fit or settings.fit
+    scale = max(0.01, float(settings.zoom if scale is None else scale))
+    if fit == "stretch":
+        return min(patch_w / width, patch_h / height) * scale
+    if fit == "cover":
+        base = max(patch_w / width, patch_h / height)
+    else:
+        base = min(patch_w / width, patch_h / height)
+    return base * scale
+
+
+def source_pitch(settings: Settings, source: PhotoSource) -> float:
+    """Millimetres per pixel for one recorded photo source."""
+    return placed_pixel_pitch(
+        settings, source.width, source.height, source.fit, source.scale
+    )
+
+
+def _canvas_size(
+    settings: Settings, source_pitches: tuple[float, ...] | list[float] = ()
+) -> tuple[int, int]:
+    """Pick a map canvas that does not throw away the requested detail."""
     aspect = settings.map_aspect
+    patch_w, patch_h = patch_mm(settings)
+    long_mm = max(patch_w, patch_h)
+
+    if settings.detail_mode == "fixed":
+        target = settings.fixed_spacing
+    else:
+        target = settings.texel
+        if source_pitches:
+            target = min(target, min(source_pitches))
+    # Sample a little finer than the mesh so bilinear lookups keep their
+    # contrast between mesh points.
+    target = max(0.005, float(target) * 0.75)
+    long_px = int(round(long_mm / target)) if long_mm > 0.0 else CANVAS_LONG_SIDE
+    long_px = max(CANVAS_LONG_SIDE, min(MAX_CANVAS_LONG_SIDE, long_px))
+
     if aspect >= 1.0:
-        w = CANVAS_LONG_SIDE
+        w = long_px
         h = max(240, int(round(w / aspect)))
     else:
-        h = CANVAS_LONG_SIDE
+        h = long_px
         w = max(240, int(round(h * aspect)))
+
     # Keep the total pixel count sane for very wide / tall patches.
-    limit = 2_600_000
-    if w * h > limit:
-        k = math.sqrt(limit / (w * h))
+    if w * h > MAX_CANVAS_PIXELS:
+        k = math.sqrt(MAX_CANVAS_PIXELS / (w * h))
         w, h = max(240, int(w * k)), max(240, int(h * k))
     return w, h
 
@@ -79,7 +139,9 @@ def _canvas_size(settings: Settings) -> tuple[int, int]:
 def prepare_map(source: Image.Image | bytes, settings: Settings) -> ImageMap:
     """Fit the source photo to the patch canvas and apply tone controls."""
     img = load_source(source) if isinstance(source, bytes) else source.convert("L")
-    width, height = _canvas_size(settings)
+    width, height = _canvas_size(
+        settings, (placed_pixel_pitch(settings, img.width, img.height),)
+    )
 
     sw, sh = img.size
     if settings.fit == "stretch":
@@ -144,7 +206,17 @@ def compose_map(layers: list[LayerImage], settings: Settings) -> ImageMap:
     Each layer is fitted to the canvas, then scaled, rotated and offset.  The
     first layer is at the bottom of the stack; later layers paint over it.
     """
-    width, height = _canvas_size(settings)
+    source_pitches = [
+        placed_pixel_pitch(
+            settings,
+            layer.image.width,
+            layer.image.height,
+            layer.spec.fit,
+            layer.spec.scale,
+        )
+        for layer in layers
+    ]
+    width, height = _canvas_size(settings, source_pitches)
     if not layers:
         return ImageMap(
             gray=np.zeros((8, 8), np.float32), alpha=np.zeros((8, 8), np.float32)
@@ -173,6 +245,10 @@ def compose_map(layers: list[LayerImage], settings: Settings) -> ImageMap:
         nw = max(1, int(round(sw * sx)))
         nh = max(1, int(round(sh * sy)))
         scaled = img.resize((nw, nh), Image.Resampling.LANCZOS)
+        if spec.flip_x:
+            scaled = ImageOps.mirror(scaled)
+        if spec.flip_y:
+            scaled = ImageOps.flip(scaled)
         if abs(spec.rotation) > 0.01:
             scaled = scaled.rotate(
                 spec.rotation, resample=Image.Resampling.BICUBIC, expand=True
@@ -230,13 +306,16 @@ def backlit_preview_png(image_map: ImageMap, settings: Settings, width: int = 56
     out_w = max(64, width)
     out_h = max(1, int(round(out_w * h / w)))
 
-    # Gentle vignette to suggest a point light behind the ornament.
-    yy, xx = np.mgrid[0:h, 0:w]
-    nx = (xx / max(1, w - 1)) * 2.0 - 1.0
-    ny = (yy / max(1, h - 1)) * 2.0 - 1.0
-    vignette = np.clip(1.0 - 0.35 * (nx * nx + ny * ny), 0.0, 1.0)
-
-    glow = np.clip(trans * vignette, 0.0, 1.0)
+    if settings.is_panel:
+        # Show the plaque's actual transmission without a lighting falloff.
+        glow = trans
+    else:
+        # Gentle vignette to suggest a point light behind the ornament.
+        yy, xx = np.mgrid[0:h, 0:w]
+        nx = (xx / max(1, w - 1)) * 2.0 - 1.0
+        ny = (yy / max(1, h - 1)) * 2.0 - 1.0
+        vignette = np.clip(1.0 - 0.35 * (nx * nx + ny * ny), 0.0, 1.0)
+        glow = np.clip(trans * vignette, 0.0, 1.0)
     glow_img = Image.fromarray((glow * 255).astype(np.uint8), "L")
     glow_img = glow_img.resize((out_w, out_h), Image.Resampling.LANCZOS)
 

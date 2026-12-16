@@ -127,11 +127,11 @@ def _patch_sample(
     lum = _bilinear(image_map.gray, x, y)
     cover = _bilinear(image_map.alpha, x, y)
 
-    if settings.edge_softness > 0.01:
+    if settings.edge_feather > 0.01:
         d_x = (1.0 - np.abs(x)) * half_w
         d_y = (1.0 - np.abs(y)) * half_h
         d = np.minimum(d_x, d_y)
-        feather = _smoothstep(0.0, math.radians(settings.edge_softness), d)
+        feather = _smoothstep(0.0, math.radians(settings.edge_feather), d)
     else:
         feather = inside.astype(np.float64)
 
@@ -162,11 +162,11 @@ def _equirect_sample(
     lum = _bilinear(image_map.gray, x, y)
     cover = _bilinear(image_map.alpha, x, y)
 
-    if settings.edge_softness > 0.01:
+    if settings.edge_feather > 0.01:
         d_x = (1.0 - np.abs(x)) * half_w
         d_y = (1.0 - np.abs(y)) * half_h
         d = np.minimum(d_x, d_y)
-        feather = _smoothstep(0.0, math.radians(settings.edge_softness), d)
+        feather = _smoothstep(0.0, math.radians(settings.edge_feather), d)
         if settings.picture_width >= 359.5:
             feather = np.where(np.abs(y) < 1.0, 1.0, feather)
         if settings.picture_height >= 179.5:
@@ -280,7 +280,7 @@ def _panel_sample(
     lum = _bilinear(image_map.gray, sx, sy)
     cover = _bilinear(image_map.alpha, sx, sy)
 
-    feather_mm = settings.edge_softness
+    feather_mm = settings.panel_edge_feather
     if feather_mm > 0.01:
         half_w = settings.panel_inner_width / 2.0
         half_h = settings.panel_inner_height / 2.0
@@ -300,7 +300,7 @@ def panel_thickness(
     """Wall thickness at plaque coordinates x (mm) and z (mm from the bed)."""
     inner_w = settings.panel_inner_width
     inner_h = settings.panel_inner_height
-    z_center = settings.base_height + settings.panel_margin + inner_h / 2.0
+    z_center = settings.stand_height + settings.panel_margin + inner_h / 2.0
     px = np.asarray(x, dtype=np.float64) / max(1e-6, inner_w / 2.0)
     py = (np.asarray(z, dtype=np.float64) - z_center) / max(1e-6, inner_h / 2.0)
     lum, cover = _panel_sample(px, py, settings, image_map)

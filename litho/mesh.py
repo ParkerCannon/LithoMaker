@@ -129,10 +129,10 @@ def _stand_chamfer_size(
     integrated: bool = False,
 ) -> float:
     """Clamp the requested chamfer so every face keeps some material."""
-    chamfer = settings.stand_chamfer
+    chamfer = settings.pedestal_chamfer
     if chamfer <= 1e-6:
         return 0.0
-    limit = 0.3 * settings.stand_height
+    limit = 0.3 * settings.pedestal_height
     if not integrated:
         limit = min(limit, 0.4 * max(0.0, top - inner_top))
     limit = min(limit, 0.4 * max(0.0, bottom - hole))
@@ -153,15 +153,15 @@ def _revolution_stand_radii(
     collar = hole + settings.collar_wall
     if integrated:
         contact = settings.outer_radius if settings.body == "dome" else collar
-        lip = max(settings.stand_margin, 2.0)
+        lip = max(settings.pedestal_lip, 2.0)
         top = contact + lip
-        bottom = top + settings.stand_flare
+        bottom = top + settings.pedestal_flare
         return hole, top, top, bottom
 
-    socket = collar + settings.stand_clearance
+    socket = collar + settings.pedestal_clearance
     contact = settings.outer_radius if settings.body == "dome" else socket
-    top = max(contact + settings.stand_margin, socket + 1.2)
-    bottom = top + settings.stand_flare
+    top = max(contact + settings.pedestal_lip, socket + 1.2)
+    bottom = top + settings.pedestal_flare
     return hole, socket, top, bottom
 
 
@@ -174,10 +174,10 @@ def _revolution_stand_rings(
     active two extra rings are inserted so the bevel is real geometry.
     """
     hole, socket, top, bottom = _revolution_stand_radii(settings, False)
-    seat = settings.stand_seat_depth
+    seat = settings.pedestal_seat_depth
     inner_top = socket if seat > 0.0 else hole
     chamfer = _stand_chamfer_size(settings, top, bottom, hole, inner_top)
-    z_base = z_top - settings.stand_height
+    z_base = z_top - settings.pedestal_height
 
     rings: list[np.ndarray] = [_ring(top - chamfer, z_top, n_phi)]
     if chamfer > 0.0:
@@ -206,9 +206,9 @@ def _integrated_revolution_stand(
     needed: its inner wall continues straight up into the ornament.  A
     chamfer on the bottom edge adds two extra rings.
     """
-    top = outer_max + max(settings.stand_margin, 2.0)
-    bottom = top + settings.stand_flare
-    z_base = z_low - settings.stand_height
+    top = outer_max + max(settings.pedestal_lip, 2.0)
+    bottom = top + settings.pedestal_flare
+    z_base = z_low - settings.pedestal_height
     hole = settings.bottom_hole / 2.0
     chamfer = _stand_chamfer_size(
         settings, top, bottom, hole, top, integrated=True
@@ -254,7 +254,7 @@ def _build_revolution_stand(settings: Settings) -> Mesh:
         if settings.body == "dome"
         else settings.ring_counts()[0]
     )
-    top_z = settings.stand_height
+    top_z = settings.pedestal_height
     rings = _revolution_stand_rings(settings, top_z, n_phi)
     positions = np.concatenate(rings, axis=0)
 
@@ -265,7 +265,7 @@ def _build_revolution_stand(settings: Settings) -> Mesh:
         offset += ring.shape[0]
 
     hole, socket, top, bottom = _revolution_stand_radii(settings, False)
-    seat = settings.stand_seat_depth
+    seat = settings.pedestal_seat_depth
     inner_top = socket if seat > 0.0 else hole
     chamfer = _stand_chamfer_size(settings, top, bottom, hole, inner_top)
     faces: list[np.ndarray] = []
@@ -338,8 +338,8 @@ def _panel_footprint(settings: Settings) -> tuple[float, float, float, float]:
             nx = 0.0
             ny = -1.0
         flare = (
-            settings.foot_depth
-            if settings.has_stand and settings.base_height > 0.0
+            settings.stand_depth
+            if settings.pedestal_height > 0.0
             else 0.0
         )
         xs.extend([px + nx * settings.max_thickness, px - nx * flare])
@@ -355,33 +355,33 @@ def _panel_footprint(settings: Settings) -> tuple[float, float, float, float]:
 def _build_panel_stand(settings: Settings) -> Mesh:
     """Rectangular plinth with a shallow pocket for the plaque foot."""
     cx, cy, width, depth = _panel_footprint(settings)
-    clearance = settings.stand_clearance
+    clearance = settings.pedestal_clearance
     pocket_w = width + 2.0 * clearance
     pocket_d = depth + 2.0 * clearance
 
-    auto_w = pocket_w + 2.0 * settings.stand_margin
-    auto_d = pocket_d + 2.0 * settings.stand_margin
+    auto_w = pocket_w + 2.0 * settings.pedestal_lip
+    auto_d = pocket_d + 2.0 * settings.pedestal_lip
     outer_w = (
-        settings.stand_plinth_width
-        if settings.stand_plinth_width > 0.0
+        settings.pedestal_plinth_width
+        if settings.pedestal_plinth_width > 0.0
         else auto_w
     )
     outer_d = (
-        settings.stand_plinth_depth
-        if settings.stand_plinth_depth > 0.0
+        settings.pedestal_plinth_depth
+        if settings.pedestal_plinth_depth > 0.0
         else auto_d
     )
     # An explicit plinth still needs a printable wall around the pocket.
     outer_w = max(outer_w, pocket_w + 3.0)
     outer_d = max(outer_d, pocket_d + 3.0)
 
-    height = settings.stand_height
-    seat = settings.stand_seat_depth
-    flare = settings.stand_flare
+    height = settings.pedestal_height
+    seat = settings.pedestal_seat_depth
+    flare = settings.pedestal_flare
     bottom_w = outer_w + 2.0 * flare
     bottom_d = outer_d + 2.0 * flare
 
-    chamfer = settings.stand_chamfer
+    chamfer = settings.pedestal_chamfer
     if chamfer > 0.0:
         room_x = (outer_w - pocket_w) / 2.0
         room_y = (outer_d - pocket_d) / 2.0
@@ -462,7 +462,7 @@ def _build_panel_stand(settings: Settings) -> Mesh:
 
 def build_stand(settings: Settings) -> Mesh | None:
     """Return the separate stand mesh, or ``None`` when not requested."""
-    if settings.stand != "separate":
+    if settings.pedestal != "separate":
         return None
     if settings.is_panel:
         return _build_panel_stand(settings)
@@ -513,7 +513,7 @@ def _build_sphere(settings: Settings, image_map: ImageMap) -> Mesh:
     rings = outer_rings + inner_rings
     n_outer = len(outer_rings)
     n_inner = len(inner_rings)
-    integrated = settings.stand == "integrated"
+    integrated = settings.pedestal == "integrated"
     stand_start = len(rings)
     has_stand_chamfer = False
     if integrated:
@@ -659,7 +659,7 @@ def _build_dome(settings: Settings, image_map: ImageMap) -> Mesh:
     hole_top = add_ring(_ring(bottom_in, z_base, n_phi))
     faces.append(_annulus_faces(inner_base, hole_top, n_phi, True))
 
-    integrated = settings.stand == "integrated"
+    integrated = settings.pedestal == "integrated"
     if settings.bottom_collar > 0:
         base_inner = add_ring(_ring(bottom_out, 0.0, n_phi))
         boss_bottom = add_ring(_ring(bottom_out, -settings.bottom_collar, n_phi))
@@ -732,17 +732,17 @@ def _push_quad(
 
 def _panel_plinth_chamfer(settings: Settings) -> float:
     """Chamfer used by the fused panel plinth (parts-count helper too)."""
-    chamfer = settings.stand_chamfer
+    chamfer = settings.pedestal_chamfer
     if chamfer <= 0.0:
         return 0.0
     half_x = settings.panel_width / 2.0 + settings.max_thickness
-    foot = settings.foot_depth if settings.base_height > 0.0 else 0.0
+    foot = settings.stand_depth if settings.pedestal_height > 0.0 else 0.0
     half_y = max(foot / 2.0, settings.max_thickness / 2.0)
-    base_x = half_x + settings.stand_flare
-    base_y = half_y + settings.stand_flare
+    base_x = half_x + settings.pedestal_flare
+    base_y = half_y + settings.pedestal_flare
     chamfer = min(
         chamfer,
-        0.3 * settings.stand_height,
+        0.3 * settings.pedestal_height,
         0.4 * min(base_x, base_y),
     )
     return chamfer if chamfer >= 0.05 else 0.0
@@ -772,9 +772,9 @@ def _build_panel(settings: Settings, image_map: ImageMap) -> Mesh:
         nx = np.zeros_like(uu)
         ny = -np.ones_like(uu)
 
-    if settings.has_stand and settings.base_height > 0.0:
-        flare = settings.foot_depth * np.clip(
-            1.0 - zz / settings.base_height, 0.0, 1.0
+    if settings.has_pedestal and settings.pedestal_height > 0.0:
+        flare = settings.stand_depth * np.clip(
+            1.0 - zz / settings.pedestal_height, 0.0, 1.0
         )
     else:
         flare = np.zeros_like(zz)
@@ -806,7 +806,7 @@ def _build_panel(settings: Settings, image_map: ImageMap) -> Mesh:
     def bi(i: int, j: int) -> int:
         return front_count + i * (n_u + 1) + j
 
-    integrated = settings.stand == "integrated"
+    integrated = settings.pedestal == "integrated"
     plinth_offset = positions.shape[0]
     plinth_chamfer = 0.0
     q_offset = plinth_offset
@@ -819,7 +819,7 @@ def _build_panel(settings: Settings, image_map: ImageMap) -> Mesh:
         cy = (combined[:, 1].min() + combined[:, 1].max()) / 2.0
         half_x = max(1e-6, (combined[:, 0].max() - combined[:, 0].min()) / 2.0)
         half_y = max(1e-6, (combined[:, 1].max() - combined[:, 1].min()) / 2.0)
-        flare = settings.stand_flare
+        flare = settings.pedestal_flare
         base_x = half_x + flare
         base_y = half_y + flare
         plinth_chamfer = _panel_plinth_chamfer(settings)
@@ -833,22 +833,22 @@ def _build_panel(settings: Settings, image_map: ImageMap) -> Mesh:
 
         if plinth_chamfer > 0.0:
             upper_front = scale_ring(
-                front_0, base_x, base_y, -settings.stand_height + plinth_chamfer
+                front_0, base_x, base_y, -settings.pedestal_height + plinth_chamfer
             )
             upper_back = scale_ring(
-                back_0, base_x, base_y, -settings.stand_height + plinth_chamfer
+                back_0, base_x, base_y, -settings.pedestal_height + plinth_chamfer
             )
             floor_front = scale_ring(
                 front_0,
                 base_x - plinth_chamfer,
                 base_y - plinth_chamfer,
-                -settings.stand_height,
+                -settings.pedestal_height,
             )
             floor_back = scale_ring(
                 back_0,
                 base_x - plinth_chamfer,
                 base_y - plinth_chamfer,
-                -settings.stand_height,
+                -settings.pedestal_height,
             )
             positions = np.concatenate(
                 [positions, upper_front, upper_back, floor_front, floor_back],
@@ -857,8 +857,8 @@ def _build_panel(settings: Settings, image_map: ImageMap) -> Mesh:
             q_offset = plinth_offset
             p_offset = plinth_offset + 2 * (n_u + 1)
         else:
-            base_front = scale_ring(front_0, base_x, base_y, -settings.stand_height)
-            base_back = scale_ring(back_0, base_x, base_y, -settings.stand_height)
+            base_front = scale_ring(front_0, base_x, base_y, -settings.pedestal_height)
+            base_back = scale_ring(back_0, base_x, base_y, -settings.pedestal_height)
             positions = np.concatenate([positions, base_front, base_back], axis=0)
             q_offset = p_offset = plinth_offset
 
@@ -1025,8 +1025,8 @@ def _revolution_outer_max(settings: Settings) -> float:
 
 def _integrated_revolution_chamfer(settings: Settings) -> float:
     outer_max = _revolution_outer_max(settings)
-    top = outer_max + max(settings.stand_margin, 2.0)
-    bottom = top + settings.stand_flare
+    top = outer_max + max(settings.pedestal_lip, 2.0)
+    bottom = top + settings.pedestal_flare
     hole = settings.bottom_hole / 2.0
     return _stand_chamfer_size(settings, top, bottom, hole, top, integrated=True)
 
@@ -1038,7 +1038,7 @@ def mesh_counts(settings: Settings) -> dict:
         has_collar = settings.bottom_collar > 0
         tri = 4 * n_phi * (n_theta + (4 if has_collar else 3))
         vert = n_phi * (2 * n_theta + (8 if has_collar else 6))
-        if settings.stand == "integrated":
+        if settings.pedestal == "integrated":
             if _integrated_revolution_chamfer(settings) > 0.0:
                 tri += 8 * n_phi
                 vert += 4 * n_phi
@@ -1050,7 +1050,7 @@ def mesh_counts(settings: Settings) -> dict:
         n_u, n_z = settings.panel_counts()
         tri = 4 * n_u * n_z + 4 * n_u + 4 * n_z
         vert = 2 * (n_u + 1) * (n_z + 1)
-        if settings.stand == "integrated":
+        if settings.pedestal == "integrated":
             if _panel_plinth_chamfer(settings) > 0.0:
                 tri += 8 * n_u + 8
                 vert += 4 * (n_u + 1)
@@ -1061,7 +1061,7 @@ def mesh_counts(settings: Settings) -> dict:
     n_phi, n_theta = settings.ring_counts()
     tri = 4 * n_phi * (n_theta + 3)
     vert = n_phi * (2 * n_theta + 6)
-    if settings.stand == "integrated":
+    if settings.pedestal == "integrated":
         if _integrated_revolution_chamfer(settings) > 0.0:
             tri += 8 * n_phi
             vert += 4 * n_phi

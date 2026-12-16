@@ -163,8 +163,8 @@ def _stats(settings: Settings) -> dict:
         top_opening = None
         bottom_opening = None
         foot = (
-            settings.foot_depth
-            if settings.has_stand and settings.base_height > 0.0
+            settings.stand_depth
+            if settings.has_pedestal and settings.stand_height > 0.0
             else 0.0
         )
         depth = foot + settings.max_thickness
@@ -202,14 +202,14 @@ def _stats(settings: Settings) -> dict:
         "triangles": counts["triangles"],
         "stl_mb": round(counts["triangles"] * 50 / 1_000_000, 1),
         "stand": settings.stand,
-        "has_stand": settings.has_stand,
-        "stand_height": settings.stand_height,
+        "has_stand": settings.has_pedestal,
+        "stand_height": settings.pedestal_height,
         "stand_seat_depth": round(settings.stand_seat_depth, 2),
-        "stand_flare": settings.stand_flare,
-        "stand_chamfer": settings.stand_chamfer,
-        "stand_plinth_width": settings.stand_plinth_width,
-        "stand_plinth_depth": settings.stand_plinth_depth,
-        "stand_pocket_depth": settings.stand_pocket_depth,
+        "stand_flare": settings.pedestal_flare,
+        "stand_chamfer": settings.pedestal_chamfer,
+        "stand_plinth_width": settings.pedestal_plinth_width,
+        "stand_plinth_depth": settings.pedestal_plinth_depth,
+        "stand_pocket_depth": settings.pedestal_pocket_depth,
     }
 
 
@@ -224,13 +224,13 @@ def _warnings(settings: Settings) -> list[str]:
                 "Lower 'Detail spacing' for smoother shading."
             )
         if (
-            settings.has_stand
-            and settings.base_height < 6.0
-            and settings.foot_depth < settings.panel_width * 0.3
+            settings.has_pedestal
+            and settings.stand_height < 6.0
+            and settings.stand_depth < settings.panel_width * 0.3
         ):
             notes.append("The foot is small for a free-standing plaque; increase foot height or depth for stability.")
         if settings.body == "flat" and settings.panel_height > settings.panel_width * 1.8:
-            if settings.has_stand:
+            if settings.has_pedestal:
                 notes.append("This plaque is very tall and narrow; it may tip forward. Widen it or add a deeper foot.")
             else:
                 notes.append("This plaque is very tall and narrow; add a stand or widen the face for stability.")
@@ -266,21 +266,21 @@ def _warnings(settings: Settings) -> list[str]:
     if settings.base_thickness >= settings.max_thickness - 0.01:
         notes.append("Base wall equals maximum thickness, so the area outside the photo will be dark.")
 
-    if settings.has_stand:
-        if settings.stand_height < 4.0:
+    if settings.has_pedestal:
+        if settings.pedestal_height < 4.0:
             notes.append("The stand is short; raise stand height for a more stable base.")
         if settings.is_panel:
-            if settings.stand_margin < 3.0:
+            if settings.pedestal_lip < 3.0:
                 notes.append("The stand lip is narrow; increase stand margin for a sturdier plinth.")
-            if settings.stand == "separate":
-                min_w = settings.panel_width + 2.0 * settings.stand_clearance + 3.0
-                if 0.0 < settings.stand_plinth_width < min_w:
+            if settings.pedestal == "separate":
+                min_w = settings.panel_width + 2.0 * settings.pedestal_clearance + 3.0
+                if 0.0 < settings.pedestal_plinth_width < min_w:
                     notes.append(
                         "The explicit plinth width is smaller than the plaque pocket; "
                         "it will be widened to keep a printable wall."
                     )
-                min_d = settings.foot_depth + 2.0 * settings.stand_clearance + 3.0
-                if 0.0 < settings.stand_plinth_depth < min_d:
+                min_d = settings.stand_depth + 2.0 * settings.pedestal_clearance + 3.0
+                if 0.0 < settings.pedestal_plinth_depth < min_d:
                     notes.append(
                         "The explicit plinth depth is smaller than the plaque pocket; "
                         "it will be widened to keep a printable wall."
@@ -289,7 +289,7 @@ def _warnings(settings: Settings) -> list[str]:
             notes.append(
                 "This ornament has no bottom collar, so its stand is a flat platform without a locating recess."
             )
-        if settings.stand == "integrated" and settings.is_panel:
+        if settings.pedestal == "integrated" and settings.is_panel:
             notes.append(
                 "The fused plinth matches the foot footprint; keep the foot wide so the taller part stays upright."
             )
@@ -352,20 +352,37 @@ def preview(request: PreviewRequest) -> dict:
         stats.update(
             {
                 "requested_texel": round(plan.requested_texel, 3),
+                "effective_texel": round(plan.texel, 3),
                 "photo_texel": None
                 if plan.photo_texel is None
                 else round(plan.photo_texel, 3),
+                "detail_mode": plan.mode,
                 "photo_matched": plan.matched,
                 "resolution_capped": plan.capped,
+                "budget_capped": plan.budget_capped,
+                "map_capped": plan.map_capped,
             }
         )
         warnings = _warnings(plan.settings)
-        if plan.capped:
+        if plan.budget_capped:
+            if plan.mode == "fixed":
+                warnings.append(
+                    f"Fixed detail spacing was increased from "
+                    f"{plan.requested_texel:.2f} mm to {plan.texel:.2f} mm to "
+                    f"keep the STL around {plan.stl_mb:.0f} MB. Reduce the "
+                    "plaque size for the finer spacing."
+                )
+            else:
+                warnings.append(
+                    f"Export is capped at {plan.texel:.2f} mm point spacing "
+                    f"(photo detail is {plan.photo_texel:.2f} mm/px) to keep the STL "
+                    f"around {plan.stl_mb:.0f} MB. Use a smaller photo or ornament "
+                    "for an exact match."
+                )
+        if plan.map_capped:
             warnings.append(
-                f"Export is capped at {plan.texel:.2f} mm point spacing "
-                f"(photo detail is {plan.photo_texel:.2f} mm/px) to keep the STL "
-                f"around {plan.stl_mb:.0f} MB. Use a smaller photo or ornament "
-                "for an exact match."
+                f"The photo map is limited to {plan.map_texel:.2f} mm/px at "
+                "this size; the export cannot add finer photo detail."
             )
         result = {
             "body": settings.body,

@@ -9,7 +9,7 @@ const PHOTO_CONTROLS = [
   { key: 'picture_width', label: 'Photo width', unit: '°', min: 10, max: 360, step: 1, decimals: 0 },
   { key: 'picture_height', label: 'Photo height', unit: '°', min: 10, max: 180, step: 1, decimals: 0 },
   { key: 'roll', label: 'Rotate projection', unit: '°', min: -180, max: 180, step: 1, decimals: 0 },
-  { key: 'edge_softness', label: 'Edge feather', unit: '°', min: 0, max: 30, step: 0.5, decimals: 1 },
+  { key: 'edge_feather', label: 'Edge feather', unit: '°', min: 0, max: 30, step: 0.5, decimals: 1 },
 ];
 
 const LAYER_CONTROLS = [
@@ -26,11 +26,20 @@ const TONE_CONTROLS = [
   { key: 'gamma', label: 'Midtones (gamma)', unit: '', min: 0.2, max: 3, step: 0.05, decimals: 2 },
 ];
 
-const QUALITY_CONTROLS = [
-  { key: 'texel', label: 'Max detail spacing', unit: 'mm', min: 0.05, max: 2, step: 0.05, decimals: 2 },
+const QUALITY_COMMON = [
   { key: 'nozzle', label: 'Nozzle (for notes)', unit: 'mm', min: 0.2, max: 1.2, step: 0.05, decimals: 2 },
   { key: 'layer_height', label: 'Layer height (notes)', unit: 'mm', min: 0.04, max: 0.4, step: 0.01, decimals: 2 },
 ];
+
+const DETAIL_SPACING = {
+  photo: { key: 'texel', label: 'Max detail spacing', unit: 'mm', min: 0.05, max: 2, step: 0.05, decimals: 2 },
+  fixed: { key: 'fixed_spacing', label: 'Detail spacing', unit: 'mm', min: 0.05, max: 2, step: 0.05, decimals: 2 },
+};
+
+function qualityControls() {
+  const spacing = DETAIL_SPACING[settings.detail_mode] || DETAIL_SPACING.photo;
+  return [spacing, ...QUALITY_COMMON];
+}
 
 const WALL_CONTROLS = [
   { key: 'min_thickness', label: 'Wall at white', unit: 'mm', min: 0.4, max: 3, step: 0.05, decimals: 2 },
@@ -39,20 +48,20 @@ const WALL_CONTROLS = [
 ];
 
 const STAND_COMMON = [
-  { key: 'stand_height', label: 'Stand height', unit: 'mm', min: 2, max: 40, step: 0.5, decimals: 1 },
-  { key: 'stand_margin', label: 'Stand lip', unit: 'mm', min: 1, max: 40, step: 0.5, decimals: 1 },
-  { key: 'stand_flare', label: 'Pedestal flare', unit: 'mm', min: 0, max: 30, step: 0.5, decimals: 1 },
-  { key: 'stand_chamfer', label: 'Edge chamfer', unit: 'mm', min: 0, max: 12, step: 0.5, decimals: 1 },
+  { key: 'pedestal_height', label: 'Pedestal height', unit: 'mm', min: 2, max: 40, step: 0.5, decimals: 1 },
+  { key: 'pedestal_lip', label: 'Pedestal lip', unit: 'mm', min: 1, max: 40, step: 0.5, decimals: 1 },
+  { key: 'pedestal_flare', label: 'Pedestal flare', unit: 'mm', min: 0, max: 30, step: 0.5, decimals: 1 },
+  { key: 'pedestal_chamfer', label: 'Pedestal chamfer', unit: 'mm', min: 0, max: 12, step: 0.5, decimals: 1 },
 ];
 
 const STAND_SEPARATE = [
-  { key: 'stand_clearance', label: 'Fit clearance', unit: 'mm', min: 0, max: 2, step: 0.05, decimals: 2 },
+  { key: 'pedestal_clearance', label: 'Fit clearance', unit: 'mm', min: 0, max: 2, step: 0.05, decimals: 2 },
 ];
 
 const STAND_PANEL = [
-  { key: 'stand_plinth_width', label: 'Plinth width (0 = auto)', unit: 'mm', min: 0, max: 400, step: 1, decimals: 0 },
-  { key: 'stand_plinth_depth', label: 'Plinth depth (0 = auto)', unit: 'mm', min: 0, max: 400, step: 1, decimals: 0 },
-  { key: 'stand_pocket_depth', label: 'Pocket depth (0 = auto)', unit: 'mm', min: 0, max: 30, step: 0.5, decimals: 1 },
+  { key: 'pedestal_plinth_width', label: 'Plinth width (0 = auto)', unit: 'mm', min: 0, max: 400, step: 1, decimals: 0 },
+  { key: 'pedestal_plinth_depth', label: 'Plinth depth (0 = auto)', unit: 'mm', min: 0, max: 400, step: 1, decimals: 0 },
+  { key: 'pedestal_pocket_depth', label: 'Pocket depth (0 = auto)', unit: 'mm', min: 0, max: 30, step: 0.5, decimals: 1 },
 ];
 
 const BODY_CONTROLS = {
@@ -69,16 +78,16 @@ const BODY_CONTROLS = {
     { key: 'panel_width', label: 'Plaque width', unit: 'mm', min: 20, max: 240, step: 1, decimals: 1 },
     { key: 'panel_height', label: 'Face height', unit: 'mm', min: 20, max: 240, step: 1, decimals: 1 },
     { key: 'panel_margin', label: 'Photo border', unit: 'mm', min: 0, max: 30, step: 0.5, decimals: 1 },
-    { key: 'base_height', label: 'Foot height', unit: 'mm', min: 0, max: 70, step: 0.5, decimals: 1 },
-    { key: 'foot_depth', label: 'Foot depth', unit: 'mm', min: 0, max: 120, step: 0.5, decimals: 1 },
+    { key: 'stand_height', label: 'Stand height', unit: 'mm', min: 0, max: 70, step: 0.5, decimals: 1 },
+    { key: 'stand_depth', label: 'Stand depth', unit: 'mm', min: 0, max: 120, step: 0.5, decimals: 1 },
     ...WALL_CONTROLS,
   ],
   curved: [
     { key: 'panel_width', label: 'Plaque width', unit: 'mm', min: 20, max: 240, step: 1, decimals: 1 },
     { key: 'panel_height', label: 'Face height', unit: 'mm', min: 20, max: 240, step: 1, decimals: 1 },
     { key: 'panel_margin', label: 'Photo border', unit: 'mm', min: 0, max: 30, step: 0.5, decimals: 1 },
-    { key: 'base_height', label: 'Foot height', unit: 'mm', min: 0, max: 70, step: 0.5, decimals: 1 },
-    { key: 'foot_depth', label: 'Foot depth', unit: 'mm', min: 0, max: 120, step: 0.5, decimals: 1 },
+    { key: 'stand_height', label: 'Stand height', unit: 'mm', min: 0, max: 70, step: 0.5, decimals: 1 },
+    { key: 'stand_depth', label: 'Stand depth', unit: 'mm', min: 0, max: 120, step: 0.5, decimals: 1 },
     { key: 'curve_depth', label: 'Curve depth', unit: 'mm', min: 0, max: 160, step: 0.5, decimals: 1 },
     ...WALL_CONTROLS,
   ],
@@ -100,10 +109,7 @@ const OPENING_CONTROLS = {
   curved: [],
 };
 
-const TOGGLES = [
-  { key: 'invert', label: 'Invert photo' },
-  { key: 'mirror', label: 'Mirror photo' },
-];
+const TOGGLES = [{ key: 'invert', label: 'Invert photo' }];
 
 const BODY_LABELS = {
   sphere: 'Sphere',
@@ -129,6 +135,7 @@ let backlitOn = false;
 let viewer = null;
 let toastTimer = null;
 let layerUid = 0;
+let preferredBaseThickness = null;
 let segmentRefreshers = [];
 let units = 'mm';
 try {
@@ -282,12 +289,13 @@ function isPanel() {
 }
 
 function panelHasFoot() {
-  return Boolean(settings.stand && settings.stand !== 'none' && (settings.base_height || 0) > 0);
+  // Plaque always has a stand (stand_height); pedestal is separate.
+  return isPanel();
 }
 
 function panelTotalHeight() {
-  const foot = panelHasFoot() ? settings.base_height || 0 : 0;
-  return foot + (settings.panel_height || 0);
+  if (!isPanel()) return 0;
+  return (settings.stand_height || 0) + (settings.panel_height || 0);
 }
 
 function currentMapAspect() {
@@ -468,16 +476,20 @@ function renderDefs(hostId, defs, scope) {
   });
 }
 
+function renderQualityControls() {
+  renderDefs('group-quality', qualityControls(), 'setting');
+}
+
 function renderControls() {
   renderDefs('group-tone', TONE_CONTROLS, 'setting');
-  renderDefs('group-quality', QUALITY_CONTROLS, 'setting');
+  renderQualityControls();
   renderBodyControls();
   renderLayerControls();
 }
 
 function standControls() {
   const controls = [...STAND_COMMON];
-  if (settings.stand === 'separate') {
+  if (settings.pedestal === 'separate') {
     controls.push(...STAND_SEPARATE);
     if (isPanel()) controls.push(...STAND_PANEL);
   }
@@ -486,18 +498,13 @@ function standControls() {
 
 function renderBodyControls() {
   const body = settings.body || 'sphere';
-  let bodyDefs = BODY_CONTROLS[body] || BODY_CONTROLS.sphere;
-  if ((body === 'flat' || body === 'curved') && !panelHasFoot()) {
-    bodyDefs = bodyDefs.filter(
-      (def) => def.key !== 'base_height' && def.key !== 'foot_depth'
-    );
-  }
+  const bodyDefs = BODY_CONTROLS[body] || BODY_CONTROLS.sphere;
   renderDefs('group-body', bodyDefs, 'setting');
   renderDefs('group-openings', OPENING_CONTROLS[body] || [], 'setting');
   renderDefs('group-photo', PHOTO_CONTROLS, 'setting');
   renderDefs('group-stand', standControls(), 'setting');
   const standGroup = document.getElementById('group-stand');
-  if (standGroup) standGroup.hidden = !settings.stand || settings.stand === 'none';
+  if (standGroup) standGroup.hidden = !settings.pedestal || settings.pedestal === 'none';
   if (els.ornamentToggles) els.ornamentToggles.hidden = !isPanel();
   els.projectionBlock.hidden = isPanel();
   els.openingsBlock.hidden = isPanel();
@@ -569,12 +576,12 @@ function renderSegments() {
   makeSegment(
     'seg-stand',
     [
-      { value: 'none', label: 'No stand' },
+      { value: 'none', label: 'None' },
       { value: 'separate', label: 'Separate' },
       { value: 'integrated', label: 'Integrated' },
     ],
-    () => settings.stand || 'none',
-    (value) => commitSetting('stand', value, true)
+    () => settings.pedestal || 'none',
+    (value) => commitSetting('pedestal', value, true)
   );
 
   makeSegment(
@@ -607,6 +614,16 @@ function renderSegments() {
     ],
     () => settings.relief_side,
     (value) => commitSetting('relief_side', value, true)
+  );
+
+  makeSegment(
+    'seg-detail',
+    [
+      { value: 'photo', label: 'Match photo' },
+      { value: 'fixed', label: 'Fixed spacing' },
+    ],
+    () => settings.detail_mode || 'photo',
+    (value) => commitSetting('detail_mode', value, true)
   );
 }
 
@@ -644,23 +661,49 @@ function renderOrnamentToggles() {
 // ---------------------------------------------------------------------------
 // Settings changes
 // ---------------------------------------------------------------------------
-function applyConstraints(changedKey) {
+const BASE_EPSILON = 1e-9;
+
+function applyConstraints(changedKey, previousMin = null, previousMax = null) {
   if (changedKey === 'min_thickness' && settings.min_thickness >= settings.max_thickness) {
     settings.max_thickness = round(settings.min_thickness + 0.1, 2);
   }
   if (changedKey === 'max_thickness' && settings.max_thickness <= settings.min_thickness) {
     settings.min_thickness = round(Math.max(0.4, settings.max_thickness - 0.1), 2);
   }
+
+  if (preferredBaseThickness == null || changedKey === '') {
+    preferredBaseThickness = settings.base_thickness;
+  } else if (changedKey === 'base_thickness') {
+    preferredBaseThickness = settings.base_thickness;
+  } else {
+    // If the base wall was sitting on a limit, let it follow that limit in
+    // both directions.  A value below the limit keeps its own setting.
+    if (
+      previousMax != null &&
+      Math.abs(preferredBaseThickness - previousMax) < BASE_EPSILON
+    ) {
+      preferredBaseThickness = settings.max_thickness;
+    }
+    if (
+      previousMin != null &&
+      Math.abs(preferredBaseThickness - previousMin) < BASE_EPSILON
+    ) {
+      preferredBaseThickness = settings.min_thickness;
+    }
+  }
+
   settings.base_thickness = round(
-    clamp(settings.base_thickness, settings.min_thickness, settings.max_thickness),
+    clamp(preferredBaseThickness, settings.min_thickness, settings.max_thickness),
     2
   );
 }
 
 function commitSetting(key, value, refresh = true) {
   if (typeof value === 'number' && !Number.isFinite(value)) return;
+  const previousMin = settings.min_thickness;
+  const previousMax = settings.max_thickness;
   settings[key] = value;
-  applyConstraints(key);
+  applyConstraints(key, previousMin, previousMax);
   if (key === 'auto_size') {
     applyAutoSize('auto');
   } else if (settings.auto_size && isPanel()) {
@@ -668,7 +711,8 @@ function commitSetting(key, value, refresh = true) {
     else if (key === 'panel_height') applyAutoSize('height');
     else if (key === 'panel_margin') applyAutoSize('auto');
   }
-  if (key === 'stand') renderBodyControls();
+  if (key === 'detail_mode') renderQualityControls();
+  if (key === 'pedestal') renderBodyControls();
   if (refresh) refreshControls();
   else document.querySelectorAll('.control').forEach((control) => control._sync?.());
   updateSizeTag();
@@ -711,7 +755,36 @@ function renderLayerControls() {
     );
     host.appendChild(control);
   });
+  appendLayerFlipRow(host, layer);
   refreshSegments();
+}
+
+function appendLayerFlipRow(host, layer) {
+  const row = document.createElement('div');
+  row.className = 'toggle-row flip-row';
+  const label = document.createElement('span');
+  label.textContent = 'Flip photo';
+  const buttons = document.createElement('span');
+  buttons.className = 'flip-buttons';
+  [
+    { key: 'flip_x', label: 'Flip horizontal', icon: '⇋' },
+    { key: 'flip_y', label: 'Flip vertical', icon: '⇅' },
+  ].forEach(({ key, label: title, icon }) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'flip-button';
+    button.dataset.flip = key;
+    button.title = title;
+    button.setAttribute('aria-label', title);
+    button.setAttribute('aria-pressed', String(Boolean(layer[key])));
+    button.textContent = icon;
+    button.addEventListener('click', () => {
+      commitLayer(key, !layer[key], true);
+    });
+    buttons.appendChild(button);
+  });
+  row.append(label, buttons);
+  host.appendChild(row);
 }
 
 function commitLayer(key, value, refresh = true) {
@@ -738,6 +811,8 @@ function addLayer(meta, isFirst) {
     y: isFirst ? 0 : 0,
     scale: isFirst ? 1 : 0.5,
     rotation: 0,
+    flip_x: false,
+    flip_y: false,
     fit: 'contain',
     opacity: 1,
   };
@@ -796,7 +871,8 @@ function renderLayerList() {
       const name = document.createElement('strong');
       name.textContent = layer.name;
       const detail = document.createElement('span');
-      detail.textContent = `${layer.width} × ${layer.height} · ${fmt(layer.scale)}× · ${fmt(layer.rotation)}°`;
+      const flips = `${layer.flip_x ? ' · ⇋' : ''}${layer.flip_y ? ' · ⇅' : ''}`;
+      detail.textContent = `${layer.width} × ${layer.height} · ${fmt(layer.scale)}× · ${fmt(layer.rotation)}°${flips}`;
       meta.append(name, detail);
 
       const buttons = document.createElement('div');
@@ -919,8 +995,42 @@ function updateLayerBoxes() {
     box.dataset.uid = layer.uid;
     Object.assign(box.style, layerStyle(layer, aspect));
     const badge = document.createElement('span');
+    badge.className = 'layer-badge';
     badge.textContent = String(index + 1);
     box.appendChild(badge);
+    if (layer.uid === selectedLayerId) {
+      ['nw', 'ne', 'sw', 'se'].forEach((corner) => {
+        const handle = document.createElement('span');
+        handle.className = `layer-handle scale-${corner}`;
+        handle.dataset.handle = 'scale';
+        handle.title = 'Drag to scale';
+        box.appendChild(handle);
+      });
+      const rotate = document.createElement('span');
+      rotate.className = 'layer-handle rotate';
+      rotate.dataset.handle = 'rotate';
+      rotate.title = 'Drag to rotate';
+      box.appendChild(rotate);
+
+      const toolbar = document.createElement('span');
+      toolbar.className = 'layer-toolbar';
+      [
+        { action: 'flip-x', label: 'Flip horizontal', text: '⇋', active: layer.flip_x },
+        { action: 'flip-y', label: 'Flip vertical', text: '⇅', active: layer.flip_y },
+        { action: 'reset', label: 'Reset transform', text: '⟲', active: false },
+      ].forEach(({ action, label, text, active }) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.action = action;
+        button.title = label;
+        button.setAttribute('aria-label', label);
+        button.setAttribute('aria-pressed', String(Boolean(active)));
+        if (active) button.classList.add('active');
+        button.textContent = text;
+        toolbar.appendChild(button);
+      });
+      box.appendChild(toolbar);
+    }
     els.mapOverlay.appendChild(box);
   });
 }
@@ -943,9 +1053,47 @@ function layoutMapEditor() {
 }
 
 let mapDrag = null;
+let mapTransform = null;
+
+function syncMapControls() {
+  updateLayerBoxes();
+  document.querySelectorAll('.control').forEach((control) => control._sync?.());
+}
 
 function wireMapEditor() {
   els.mapOverlay.addEventListener('pointerdown', (event) => {
+    const handle = event.target.closest('[data-handle]');
+    if (handle) {
+      const layer = selectedLayer();
+      if (!layer) return;
+      const box = els.mapOverlay.querySelector(`[data-uid="${layer.uid}"]`);
+      if (!box) return;
+      const rect = box.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      mapTransform = {
+        mode: handle.dataset.handle,
+        layer,
+        cx,
+        cy,
+        startScale: layer.scale,
+        startRotation: layer.rotation,
+        startDist: Math.max(8, Math.hypot(event.clientX - cx, event.clientY - cy)),
+        startAngle: Math.atan2(event.clientY - cy, event.clientX - cx),
+      };
+      mapDrag = null;
+      els.mapOverlay.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+
+    if (event.target.closest('.layer-toolbar')) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+
     const box = event.target.closest('[data-uid]');
     if (box) {
       selectedLayerId = box.dataset.uid;
@@ -954,6 +1102,7 @@ function wireMapEditor() {
       updateLayerBoxes();
     }
     if (!selectedLayer()) return;
+    mapTransform = null;
     mapDrag = {
       x: event.clientX,
       y: event.clientY,
@@ -964,6 +1113,27 @@ function wireMapEditor() {
   });
 
   els.mapOverlay.addEventListener('pointermove', (event) => {
+    if (mapTransform) {
+      const { mode, layer, cx, cy } = mapTransform;
+      if (mode === 'rotate') {
+        const angle = Math.atan2(event.clientY - cy, event.clientX - cx);
+        let delta = ((angle - mapTransform.startAngle) * 180) / Math.PI;
+        if (delta > 180) delta -= 360;
+        if (delta < -180) delta += 360;
+        layer.rotation = clamp(mapTransform.startRotation - delta, -180, 180);
+      } else {
+        const dist = Math.hypot(event.clientX - cx, event.clientY - cy);
+        layer.scale = clamp(
+          mapTransform.startScale * (dist / mapTransform.startDist),
+          0.05,
+          6
+        );
+      }
+      syncMapControls();
+      schedulePreview(140);
+      return;
+    }
+
     if (!mapDrag) return;
     const layer = selectedLayer();
     if (!layer) return;
@@ -973,24 +1143,41 @@ function wireMapEditor() {
     layer.y = clamp(layer.y - dy * 2, -2, 2);
     mapDrag.x = event.clientX;
     mapDrag.y = event.clientY;
-    updateLayerBoxes();
-    document.querySelectorAll('.control').forEach((control) => control._sync?.());
+    syncMapControls();
     schedulePreview(180);
   });
 
-  const endDrag = (event) => {
-    if (!mapDrag) return;
+  const endPointer = (event) => {
+    if (!mapDrag && !mapTransform) return;
+    const wasTransform = Boolean(mapTransform);
     mapDrag = null;
+    mapTransform = null;
     try {
       els.mapOverlay.releasePointerCapture(event.pointerId);
     } catch {
       /* pointer already released */
     }
     renderLayerList();
-    schedulePreview(20);
+    schedulePreview(wasTransform ? 30 : 20);
   };
-  els.mapOverlay.addEventListener('pointerup', endDrag);
-  els.mapOverlay.addEventListener('pointercancel', endDrag);
+  els.mapOverlay.addEventListener('pointerup', endPointer);
+  els.mapOverlay.addEventListener('pointercancel', endPointer);
+
+  els.mapOverlay.addEventListener('click', (event) => {
+    const action = event.target.closest('[data-action]');
+    if (!action) return;
+    const layer = selectedLayer();
+    if (!layer) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (action.dataset.action === 'flip-x') {
+      commitLayer('flip_x', !layer.flip_x, true);
+    } else if (action.dataset.action === 'flip-y') {
+      commitLayer('flip_y', !layer.flip_y, true);
+    } else if (action.dataset.action === 'reset') {
+      resetSelectedLayer();
+    }
+  });
 
   els.mapCanvas.addEventListener(
     'wheel',
@@ -1003,14 +1190,14 @@ function wireMapEditor() {
       } else {
         layer.scale = clamp(layer.scale * Math.exp(-event.deltaY * 0.0012), 0.05, 6);
       }
-      updateLayerBoxes();
-      document.querySelectorAll('.control').forEach((control) => control._sync?.());
+      syncMapControls();
       schedulePreview(120);
     },
     { passive: false }
   );
 
-  els.mapOverlay.addEventListener('dblclick', () => {
+  els.mapOverlay.addEventListener('dblclick', (event) => {
+    if (event.target.closest('.layer-toolbar')) return;
     resetSelectedLayer();
   });
 }
@@ -1022,6 +1209,8 @@ function resetSelectedLayer() {
   layer.y = 0;
   layer.scale = 1;
   layer.rotation = 0;
+  layer.flip_x = false;
+  layer.flip_y = false;
   layer.fit = 'contain';
   layer.opacity = 1;
   renderLayerList();
@@ -1049,6 +1238,8 @@ function layerPayload() {
     y: layer.y,
     scale: layer.scale,
     rotation: layer.rotation,
+    flip_x: Boolean(layer.flip_x),
+    flip_y: Boolean(layer.flip_y),
     fit: layer.fit,
     opacity: layer.opacity,
   }));
@@ -1124,6 +1315,7 @@ function renderStats(stats) {
   if (stats.has_stand) {
     chips.push(stats.stand === 'integrated' ? 'integrated stand' : 'separate stand');
   }
+  chips.push(`${lengthLabel(stats.texel)} detail`);
   chips.push(`${Math.round(stats.triangles / 1000)}k triangles`);
   chips.push(`${stats.stl_mb} MB STL`);
 
@@ -1168,8 +1360,18 @@ function renderStats(stats) {
   if (stats.photo_texel !== null && stats.photo_texel !== undefined) {
     rows.push(['Photo detail', `${displayLength(stats.photo_texel)} ${unitName()}/px`]);
     rows.push([
+      'Detail mode',
+      stats.detail_mode === 'fixed' ? 'fixed spacing' : 'match photo',
+    ]);
+    rows.push([
       'Export match',
-      stats.resolution_capped ? 'capped for file size' : 'matches photo',
+      stats.budget_capped
+        ? 'capped for file size'
+        : stats.map_capped
+          ? 'limited by photo map'
+          : stats.detail_mode === 'fixed'
+            ? 'fixed spacing kept'
+            : 'matches photo',
     ]);
   }
   els.statsGrid.textContent = '';
@@ -1232,7 +1434,7 @@ function setTab(tab) {
     tab === '3d'
       ? 'Drag to orbit · scroll to zoom'
       : tab === 'map'
-        ? 'Drag to move · wheel to scale · Shift+wheel to rotate · double-click to reset'
+        ? 'Drag to move · corner handles scale · top handle rotates · H/V flip · wheel also scales'
         : 'Approximate light transmission through the printed wall';
   updateEmptyStage();
   if (tab === '3d') viewer.resize();
@@ -1345,6 +1547,7 @@ function applyPreset() {
   applyConstraints('');
   applyAutoSize('auto');
   renderBodyControls();
+  renderQualityControls();
   refreshControls();
   layoutMapEditor();
   schedulePreview(60);
@@ -1354,7 +1557,7 @@ function applyPreset() {
 async function saveSettings() {
   const payload = {
     app: 'LithoOrb',
-    version: 2,
+    version: 3,
     saved: new Date().toISOString(),
     settings,
   };
@@ -1364,12 +1567,62 @@ async function saveSettings() {
   );
 }
 
+function migrateSettingsV2toV3(data) {
+  const d = { ...data };
+  const hadBase = 'base_height' in d;
+  const hadOldStandH = 'stand_height' in d;
+  const oldStandHVal = d.stand_height;
+  const hadOldStandKey = 'stand' in d;
+  const hadFootDepth = 'foot_depth' in d;
+  const hadEdgeSoftness = 'edge_softness' in d;
+  if ('stand' in d && !('pedestal' in d)) {
+    d.pedestal = d.stand;
+    delete d.stand;
+  }
+  const isV2 = hadBase || hadFootDepth || hadEdgeSoftness || hadOldStandKey;
+  if (isV2) {
+    if (hadBase) {
+      const bh = d.base_height;
+      delete d.base_height;
+      if (hadOldStandH) {
+        d.stand_height = bh;
+        if (!('pedestal_height' in d)) d.pedestal_height = oldStandHVal;
+      } else {
+        if (!('stand_height' in d)) d.stand_height = bh;
+      }
+    } else if (hadOldStandH && !('pedestal_height' in d)) {
+      d.pedestal_height = d.stand_height;
+      delete d.stand_height;
+    }
+  }
+  if ('foot_depth' in d && !('stand_depth' in d)) { d.stand_depth = d.foot_depth; delete d.foot_depth; }
+  if ('stand_margin' in d && !('pedestal_lip' in d)) { d.pedestal_lip = d.stand_margin; delete d.stand_margin; }
+  if ('stand_clearance' in d && !('pedestal_clearance' in d)) { d.pedestal_clearance = d.stand_clearance; delete d.stand_clearance; }
+  if ('stand_flare' in d && !('pedestal_flare' in d)) { d.pedestal_flare = d.stand_flare; delete d.stand_flare; }
+  if ('stand_plinth_width' in d && !('pedestal_plinth_width' in d)) { d.pedestal_plinth_width = d.stand_plinth_width; delete d.stand_plinth_width; }
+  if ('stand_plinth_depth' in d && !('pedestal_plinth_depth' in d)) { d.pedestal_plinth_depth = d.stand_plinth_depth; delete d.stand_plinth_depth; }
+  if ('stand_pocket_depth' in d && !('pedestal_pocket_depth' in d)) { d.pedestal_pocket_depth = d.stand_pocket_depth; delete d.stand_pocket_depth; }
+  if ('stand_chamfer' in d && !('pedestal_chamfer' in d)) { d.pedestal_chamfer = d.stand_chamfer; delete d.stand_chamfer; }
+  if ('edge_softness' in d && !('edge_feather' in d)) {
+    const val = d.edge_softness;
+    d.edge_feather = val;
+    delete d.edge_softness;
+    if (!('panel_edge_feather' in d)) {
+      const body = d.body || 'sphere';
+      d.panel_edge_feather = (body === 'flat' || body === 'curved') ? 0.0 : val;
+    }
+  }
+  return d;
+}
+
 async function loadSettingsFile(file) {
   if (!file) return;
   try {
     const text = await file.text();
     const parsed = JSON.parse(text);
-    const loaded = parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : parsed;
+    let loaded = parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : parsed;
+    // migrate if needed (v2 -> v3)
+    loaded = migrateSettingsV2toV3(loaded);
     const patch = {};
     Object.keys(defaults).forEach((key) => {
       if (key in loaded && typeof loaded[key] === typeof defaults[key]) patch[key] = loaded[key];
@@ -1379,6 +1632,7 @@ async function loadSettingsFile(file) {
     applyConstraints('');
     applyAutoSize('auto');
     renderBodyControls();
+    renderQualityControls();
     refreshControls();
     layoutMapEditor();
     schedulePreview(60);
@@ -1410,7 +1664,7 @@ async function exportZip() {
     const filename = match ? match[1] : 'litho-ornament.zip';
     downloadBlob(blob, filename);
     const files =
-      settings.stand === 'separate'
+      settings.pedestal === 'separate'
         ? 'ornament.stl, stand.stl, preview.png and more'
         : 'ornament.stl, preview.png, settings.txt and more';
     toast(`ZIP ready: ${files}`, 'ok');
@@ -1499,8 +1753,10 @@ function wireEvents() {
   els.applyPreset.addEventListener('click', applyPreset);
   els.resetBtn.addEventListener('click', () => {
     settings = structuredClone(defaults);
+    preferredBaseThickness = settings.base_thickness;
     applyAutoSize('auto');
     renderBodyControls();
+    renderQualityControls();
     refreshControls();
     layoutMapEditor();
     schedulePreview(60);
@@ -1547,6 +1803,7 @@ async function boot() {
   }
 
   settings = structuredClone(defaults);
+  preferredBaseThickness = settings.base_thickness;
   renderControls();
   refreshControls();
   renderLayerList();

@@ -153,3 +153,21 @@ def test_rotated_layer_keeps_its_alpha_coverage():
     # Rotating a wide layer by 45 degrees changes its footprint but keeps coverage.
     assert float(rotated.alpha.sum()) > 0.0
     assert float(rotated.alpha.sum()) != pytest.approx(float(upright.alpha.sum()), rel=0.01)
+
+
+def test_layer_flip_x_mirrors_image():
+    settings = Settings(body="flat")
+    img = Image.new("L", (200, 200), 0)
+    # Left half white, right half black.
+    for x in range(100):
+        for y in range(200):
+            img.putpixel((x, y), 255)
+    normal = compose_map([LayerImage(img, LayerSpec(image_id="lr", fit="stretch"))], settings)
+    flipped = compose_map(
+        [LayerImage(img, LayerSpec(image_id="lr", fit="stretch", flip_x=True))], settings
+    )
+    h, w = normal.gray.shape
+    # In the normal (stretched) map, left side should be brighter than right side.
+    assert float(normal.gray[h // 2, w // 4]) > float(normal.gray[h // 2, 3 * w // 4])
+    # Flipped horizontally should reverse that pattern.
+    assert float(flipped.gray[h // 2, w // 4]) < float(flipped.gray[h // 2, 3 * w // 4])

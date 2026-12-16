@@ -20,7 +20,7 @@ import math
 from dataclasses import dataclass
 
 from .config import Settings
-from .imaging import ImageMap
+from .imaging import ImageMap, patch_mm, source_pitch
 from .mesh import mesh_counts
 
 #: Never build a mesh finer than this, even if the photo map allows it.
@@ -40,39 +40,13 @@ class ResolutionPlan:
     photo_texel: float | None
     map_texel: float | None
     requested_texel: float
+    mode: str
     matched: bool
     capped: bool
+    budget_capped: bool
+    map_capped: bool
     triangles: int
     stl_mb: float
-
-
-def _patch_mm(settings: Settings) -> tuple[float, float]:
-    """Physical width/height covered by the photo map, in millimetres."""
-    if settings.is_panel:
-        return settings.panel_inner_width, settings.panel_inner_height
-    radius = settings.outer_radius
-    return (
-        math.radians(settings.picture_width) * radius,
-        math.radians(settings.picture_height) * radius,
-    )
-
-
-def _source_pitch(settings: Settings, source) -> float:
-    """Millimetres per source pixel at its placed size."""
-    patch_w, patch_h = _patch_mm(settings)
-    width = max(1, int(source.width))
-    height = max(1, int(source.height))
-    fit = source.fit or settings.fit
-    scale = settings.zoom if source.scale is None else source.scale
-    scale = max(0.01, float(scale))
-
-    if fit == "stretch":
-        return min(patch_w / width, patch_h / height) * scale
-    if fit == "cover":
-        base = max(patch_w / width, patch_h / height)
-    else:
-        base = min(patch_w / width, patch_h / height)
-    return base * scale
 
 
 def photo_texel(settings: Settings, image_map: ImageMap) -> float | None:
@@ -80,55 +54,71 @@ def photo_texel(settings: Settings, image_map: ImageMap) -> float | None:
     sources = getattr(image_map, "sources", ())
     if not sources:
         return None
-    patch_w, patch_h = _patch_mm(settings)
+    patch_w, patch_h = patch_mm(settings)
     map_w, map_h = image_map.size
     map_pitch = min(patch_w / max(1, map_w), patch_h / max(1, map_h))
-    return min(max(_source_pitch(settings, source), map_pitch) for source in sources)
+    return min(max(source_pitch(settings, source), map_pitch) for source in sources)
 
 
-def _fit_budget(settings: Settings, texel: float) -> tuple[float, int]:
+def _fit_budget(settings: Settings, texel: float) -> tuple[float, int, bool]:
     """Coarsen ``texel`` until ``mesh_counts`` fits the triangle budget."""
-    texel = max(MIN_EXPORT_TEXEL, texel)
+    requested = max(MIN_EXPORT_TEXEL, texel)
+    texel = requested
     triangles = 0
     for _ in range(8):
         trial = settings.model_copy(update={"texel": texel})
         triangles = mesh_counts(trial)["triangles"]
         if triangles <= MAX_EXPORT_TRIANGLES:
-            return texel, triangles
+            return texel, triangles, texel > requested * 1.02
         texel *= math.sqrt(triangles / MAX_EXPORT_TRIANGLES) * 1.01
     trial = settings.model_copy(update={"texel": texel})
-    return texel, mesh_counts(trial)["triangles"]
+    return texel, mesh_counts(trial)["triangles"], True
 
 
 def plan_export_resolution(settings: Settings, image_map: ImageMap) -> ResolutionPlan:
     """Pick the export mesh spacing for this photo, within a size budget."""
-    requested = max(MIN_EXPORT_TEXEL, float(settings.texel))
+    mode = settings.detail_mode
+    requested = max(
+        MIN_EXPORT_TEXEL,
+        float(settings.fixed_spacing if mode == "fixed" else settings.texel),
+    )
     detail = photo_texel(settings, image_map)
 
     map_w, map_h = image_map.size
-    patch_w, patch_h = _patch_mm(settings)
+    patch_w, patch_h = patch_mm(settings)
     map_texel = (
         min(patch_w / max(1, map_w), patch_h / max(1, map_h))
         if detail is not None
         else None
     )
 
-    target = requested if detail is None else min(requested, detail)
-    texel, triangles = _fit_budget(settings, target)
-    texel = min(requested, round(texel, 4))
+    if mode == "fixed" or detail is None:
+        target = requested
+    else:
+        target = min(requested, detail)
+    texel, triangles, budget_capped = _fit_budget(settings, target)
+    texel = round(texel, 4)
     effective = settings.model_copy(update={"texel": texel})
     triangles = mesh_counts(effective)["triangles"]
 
-    capped = detail is not None and texel > detail * 1.02
-    matched = detail is not None and not capped
+    capped = budget_capped
+    map_capped = (
+        detail is not None and map_texel is not None and map_texel > target * 1.02
+    )
+    matched = detail is not None and not budget_capped and not (
+        mode == "fixed" and map_capped
+    )
     return ResolutionPlan(
         settings=effective,
         texel=texel,
         photo_texel=detail,
         map_texel=map_texel,
         requested_texel=requested,
+        mode=mode,
         matched=matched,
         capped=capped,
+        budget_capped=budget_capped,
+        map_capped=map_capped,
         triangles=triangles,
         stl_mb=round(triangles * 50 / 1_000_000, 1),
     )

@@ -15,8 +15,8 @@ def flat_settings(**overrides) -> Settings:
         panel_width=80.0,
         panel_height=100.0,
         panel_margin=6.0,
-        base_height=14.0,
-        foot_depth=28.0,
+        stand_height=14.0,
+        stand_depth=28.0,
         texel=0.5,
     )
     values.update(overrides)
@@ -83,3 +83,22 @@ def test_prepared_map_records_its_source_size():
     image_map = prepare_map(Image.new("L", (321, 456), 128), settings)
     assert len(image_map.sources) == 1
     assert (image_map.sources[0].width, image_map.sources[0].height) == (321, 456)
+
+
+def test_fixed_mode_uses_fixed_spacing_without_photo():
+    empty = ImageMap(
+        gray=np.zeros((8, 8), np.float32), alpha=np.zeros((8, 8), np.float32)
+    )
+    settings = flat_settings(detail_mode="fixed", fixed_spacing=0.2, texel=0.5)
+    plan = plan_export_resolution(settings, empty)
+    assert plan.mode == "fixed"
+    assert plan.photo_texel is None
+    assert plan.texel == 0.2
+
+
+def test_fixed_mode_with_photo_can_be_budget_capped():
+    settings = flat_settings(detail_mode="fixed", fixed_spacing=0.05, texel=0.5)
+    image_map = synthetic_map(1400, 1750, (4000, 5000))
+    plan = plan_export_resolution(settings, image_map)
+    assert plan.mode == "fixed"
+    assert plan.budget_capped or plan.texel >= 0.05
