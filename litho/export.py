@@ -233,3 +233,10 @@ def build_export_zip(settings: Settings, image_map: ImageMap, source_name: str =
         if source_name:
             zf.writestr("source.txt", f"Source image: {source_name}\n")
     return buffer.getvalue()
+
+
+def build_export_stl(settings: Settings, image_map: ImageMap) -> bytes:
+    """Build just the main ornament STL."""
+    plan = plan_export_resolution(settings, image_map)
+    mesh = build_mesh(plan.settings, image_map)
+    return mesh_to_stl_bytes(mesh)

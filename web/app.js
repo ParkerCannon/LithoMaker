@@ -78,7 +78,7 @@ const BODY_CONTROLS = {
     { key: 'panel_width', label: 'Plaque width', unit: 'mm', min: 20, max: 240, step: 1, decimals: 1 },
     { key: 'panel_height', label: 'Face height', unit: 'mm', min: 20, max: 240, step: 1, decimals: 1 },
     { key: 'panel_margin', label: 'Photo border', unit: 'mm', min: 0, max: 30, step: 0.5, decimals: 1 },
-    { key: 'stand_height', label: 'Stand height', unit: 'mm', min: 0, max: 70, step: 0.5, decimals: 1 },
+    { key: 'stand_height', label: 'Base height', unit: 'mm', min: 0, max: 70, step: 0.5, decimals: 1 },
     { key: 'stand_depth', label: 'Stand depth', unit: 'mm', min: 0, max: 120, step: 0.5, decimals: 1 },
     ...WALL_CONTROLS,
   ],
@@ -86,7 +86,7 @@ const BODY_CONTROLS = {
     { key: 'panel_width', label: 'Plaque width', unit: 'mm', min: 20, max: 240, step: 1, decimals: 1 },
     { key: 'panel_height', label: 'Face height', unit: 'mm', min: 20, max: 240, step: 1, decimals: 1 },
     { key: 'panel_margin', label: 'Photo border', unit: 'mm', min: 0, max: 30, step: 0.5, decimals: 1 },
-    { key: 'stand_height', label: 'Stand height', unit: 'mm', min: 0, max: 70, step: 0.5, decimals: 1 },
+    { key: 'stand_height', label: 'Base height', unit: 'mm', min: 0, max: 70, step: 0.5, decimals: 1 },
     { key: 'stand_depth', label: 'Stand depth', unit: 'mm', min: 0, max: 120, step: 0.5, decimals: 1 },
     { key: 'curve_depth', label: 'Curve depth', unit: 'mm', min: 0, max: 160, step: 0.5, decimals: 1 },
     ...WALL_CONTROLS,
@@ -179,6 +179,8 @@ const els = {
   resetViewBtn: $('#btn-reset-view'),
   resetLayerBtn: $('#btn-reset-layer'),
   resetBtn: $('#btn-reset'),
+  resetPhotosBtn: $('#btn-reset-photos'),
+  resetLithoBtn: $('#btn-reset-litho'),
   projectionBlock: $('#projection-block'),
   openingsBlock: $('#openings-block'),
   ornamentToggles: $('#group-ornament-toggles'),
@@ -500,6 +502,25 @@ function renderBodyControls() {
   const body = settings.body || 'sphere';
   const bodyDefs = BODY_CONTROLS[body] || BODY_CONTROLS.sphere;
   renderDefs('group-body', bodyDefs, 'setting');
+  // Add stand_centered toggle for plaques near body controls
+  const bodyHost = document.getElementById('group-body');
+  if (bodyHost && isPanel()) {
+    const row = document.createElement('div');
+    row.className = 'toggle-row';
+    const label = document.createElement('span');
+    label.textContent = 'Center stand depth';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'toggle';
+    button.setAttribute('role', 'switch');
+    button.setAttribute('aria-label', 'Center stand depth');
+    button.dataset.toggle = 'stand_centered';
+    button.addEventListener('click', () => {
+      commitSetting('stand_centered', !settings.stand_centered, true);
+    });
+    row.append(label, button);
+    bodyHost.appendChild(row);
+  }
   renderDefs('group-openings', OPENING_CONTROLS[body] || [], 'setting');
   renderDefs('group-photo', PHOTO_CONTROLS, 'setting');
   renderDefs('group-stand', standControls(), 'setting');
@@ -1646,7 +1667,7 @@ async function exportZip() {
   if (!layers.length) return;
   const label = els.exportBtn.querySelector('.btn-label');
   els.exportBtn.disabled = true;
-  label.textContent = 'Building…';
+  label.textContent = 'Building...';
   setBusy(true);
   try {
     const response = await fetch('/api/export', {
@@ -1661,18 +1682,14 @@ async function exportZip() {
     const blob = await response.blob();
     const disposition = response.headers.get('Content-Disposition') || '';
     const match = disposition.match(/filename="([^"]+)"/);
-    const filename = match ? match[1] : 'litho-ornament.zip';
+    const filename = match ? match[1] : 'litho-ornament.stl';
     downloadBlob(blob, filename);
-    const files =
-      settings.pedestal === 'separate'
-        ? 'ornament.stl, stand.stl, preview.png and more'
-        : 'ornament.stl, preview.png, settings.txt and more';
-    toast(`ZIP ready: ${files}`, 'ok');
+    toast('STL exported', 'ok');
   } catch (error) {
     toast(error.message || 'Export failed', 'error');
   } finally {
     els.exportBtn.disabled = false;
-    label.textContent = 'Export ZIP';
+    label.textContent = 'Export STL';
     setBusy(false);
   }
 }
@@ -1760,10 +1777,59 @@ function wireEvents() {
     refreshControls();
     layoutMapEditor();
     schedulePreview(60);
-    toast('Reset to defaults', 'ok');
+    toast('Reset all to defaults', 'ok');
   });
+  if (els.resetPhotosBtn) {
+    els.resetPhotosBtn.addEventListener('click', () => {
+      layers = [];
+      selectedLayerId = null;
+      ['invert', 'brightness', 'contrast', 'gamma'].forEach((k) => {
+        if (k in defaults) settings[k] = defaults[k];
+      });
+      renderLayerList();
+      renderLayerControls();
+      renderControls();
+      updatePhotoTag();
+      updateLayerBoxes();
+      els.exportBtn.disabled = true;
+      previewData = null;
+      if (els.mapImage) els.mapImage.removeAttribute('src');
+      if (els.backlitImage) {
+        els.backlitImage.removeAttribute('src');
+        els.backlitImage.hidden = true;
+      }
+      els.mapWrap.hidden = true;
+      updateEmptyStage();
+      refreshControls();
+      schedulePreview(60);
+      toast('Photos and tone reset', 'ok');
+    });
+  }
+  if (els.resetLithoBtn) {
+    els.resetLithoBtn.addEventListener('click', () => {
+      const keys = [
+        'body', 'auto_size', 'diameter', 'dome_height',
+        'panel_width', 'panel_height', 'panel_margin', 'stand_height', 'stand_depth', 'stand_centered', 'curve_depth',
+        'pedestal', 'pedestal_height', 'pedestal_lip', 'pedestal_clearance', 'pedestal_flare',
+        'pedestal_plinth_width', 'pedestal_plinth_depth', 'pedestal_pocket_depth', 'pedestal_chamfer',
+        'placement', 'picture_width', 'picture_height', 'roll', 'mirror', 'edge_feather', 'panel_edge_feather', 'hole_margin',
+        'relief_side', 'fit', 'zoom', 'pan_x', 'pan_y',
+      ];
+      keys.forEach((k) => {
+        if (k in defaults) settings[k] = defaults[k];
+      });
+      applyConstraints('');
+      applyAutoSize('auto');
+      renderBodyControls();
+      renderQualityControls();
+      refreshControls();
+      layoutMapEditor();
+      schedulePreview(60);
+      toast('Lithophane settings reset', 'ok');
+    });
+  }
 
-  $('#btn-save').addEventListener('click', saveSettings);
+  $('#btn-export-settings')?.addEventListener('click', saveSettings);
   $('#btn-load').addEventListener('click', () => els.settingsInput.click());
   els.settingsInput.addEventListener('change', () => {
     loadSettingsFile(els.settingsInput.files?.[0]);

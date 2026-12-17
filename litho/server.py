@@ -201,10 +201,10 @@ def _stats(settings: Settings) -> dict:
         "segments": [n_u, n_z] if settings.is_panel else [n_phi, n_theta],
         "triangles": counts["triangles"],
         "stl_mb": round(counts["triangles"] * 50 / 1_000_000, 1),
-        "stand": settings.stand,
+        "stand": settings.pedestal,
         "has_stand": settings.has_pedestal,
         "stand_height": settings.pedestal_height,
-        "stand_seat_depth": round(settings.stand_seat_depth, 2),
+        "stand_seat_depth": round(settings.pedestal_seat_depth, 2),
         "stand_flare": settings.pedestal_flare,
         "stand_chamfer": settings.pedestal_chamfer,
         "stand_plinth_width": settings.pedestal_plinth_width,
@@ -285,7 +285,7 @@ def _warnings(settings: Settings) -> list[str]:
                         "The explicit plinth depth is smaller than the plaque pocket; "
                         "it will be widened to keep a printable wall."
                     )
-        elif settings.stand_seat_depth <= 0.0:
+        elif settings.pedestal_seat_depth <= 0.0:
             notes.append(
                 "This ornament has no bottom collar, so its stand is a flat platform without a locating recess."
             )
@@ -403,15 +403,17 @@ def preview(request: PreviewRequest) -> dict:
 def export(request: ExportRequest) -> Response:
     settings = request.settings
     image_map = _image_map(request)
-    source_name = _source_name(request)
     try:
-        payload = build_export_zip(settings, image_map, source_name)
+        from .export import build_export_stl
+        payload = build_export_stl(settings, image_map)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    filename = _filename(source_name or "ornament")
+    filename = _filename(_source_name(request) or "ornament").replace(".zip", ".stl")
+    if not filename.endswith(".stl"):
+        filename = filename + ".stl"
     return Response(
         content=payload,
-        media_type="application/zip",
+        media_type="model/stl",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 

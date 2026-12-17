@@ -159,6 +159,7 @@ class Settings(BaseModel):
     panel_margin: float = Field(6.0, ge=0.0, le=30.0, description="Solid border around the photo")
     stand_height: float = Field(12.0, ge=0.0, le=70.0, description="Height of the plaque stand")
     stand_depth: float = Field(22.0, ge=0.0, le=120.0, description="Front-to-back depth of the plaque stand")
+    stand_centered: bool = Field(False, description="Center the stand depth around the plaque")
     curve_depth: float = Field(16.0, ge=0.0, le=160.0, description="Sagitta of the curved plaque (0 = flat)")
 
     # --- Openings / mounting (sphere and dome) ---------------------------

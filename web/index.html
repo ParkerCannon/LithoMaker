@@ -34,9 +34,9 @@
         <button class="btn ghost" id="btn-update" title="Pull latest code and update dependencies">Update</button>
         <button class="btn ghost" id="btn-calibration" title="Download a thickness test coupon">Calibration STL</button>
         <button class="btn ghost" id="btn-load" title="Load saved settings">Load</button>
-        <button class="btn ghost" id="btn-save" title="Save settings as JSON">Save</button>
-        <button class="btn primary" id="btn-export" disabled title="Generate the ornament STL as a ZIP">
-          <span class="btn-label">Export ZIP</span>
+        <button class="btn ghost" id="btn-export-settings" title="Export settings as JSON">Export settings</button>
+        <button class="btn primary" id="btn-export" disabled title="Generate the ornament STL">
+          <span class="btn-label">Export STL</span>
         </button>
       </div>
     </header>
@@ -46,7 +46,10 @@
         <section class="card">
           <div class="card-head">
             <h2>Photos</h2>
-            <span class="tag" id="photo-tag">none</span>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <span class="tag" id="photo-tag">none</span>
+              <button class="btn tiny ghost" id="btn-reset-photos" title="Clear all photos">Reset</button>
+            </div>
           </div>
 
           <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Add a photo">
@@ -72,7 +75,10 @@
         <section class="card">
           <div class="card-head">
             <h2>Lithophane</h2>
-            <span class="tag" id="size-tag">60 mm</span>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <span class="tag" id="size-tag">60 mm</span>
+              <button class="btn tiny ghost" id="btn-reset-litho" title="Reset lithophane settings">Reset</button>
+            </div>
           </div>
 
           <div class="segmented body-seg" id="seg-body" role="group" aria-label="Ornament body">
@@ -115,7 +121,7 @@
         <section class="card">
           <div class="card-head">
             <h2>Detail &amp; print</h2>
-            <button class="btn tiny ghost" id="btn-reset">Reset</button>
+            <button class="btn tiny ghost" id="btn-reset">Reset all</button>
           </div>
           <div class="segmented" id="seg-detail" role="group" aria-label="Detail mode"></div>
           <div class="control-list" id="group-quality"></div>

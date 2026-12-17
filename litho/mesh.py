@@ -337,13 +337,14 @@ def _panel_footprint(settings: Settings) -> tuple[float, float, float, float]:
             py = 0.0
             nx = 0.0
             ny = -1.0
-        flare = (
-            settings.stand_depth
-            if settings.pedestal_height > 0.0
-            else 0.0
-        )
-        xs.extend([px + nx * settings.max_thickness, px - nx * flare])
-        ys.extend([py + ny * settings.max_thickness, py - ny * flare])
+        flare = settings.stand_depth
+        if getattr(settings, 'stand_centered', False):
+            half = flare / 2.0
+            xs.extend([px + nx * (settings.max_thickness + half), px - nx * half])
+            ys.extend([py + ny * (settings.max_thickness + half), py - ny * half])
+        else:
+            xs.extend([px + nx * settings.max_thickness, px - nx * flare])
+            ys.extend([py + ny * settings.max_thickness, py - ny * flare])
     return (
         (min(xs) + max(xs)) / 2.0,
         (min(ys) + max(ys)) / 2.0,
@@ -772,12 +773,37 @@ def _build_panel(settings: Settings, image_map: ImageMap) -> Mesh:
         nx = np.zeros_like(uu)
         ny = -np.ones_like(uu)
 
-    if settings.has_pedestal and settings.pedestal_height > 0.0:
-        flare = settings.stand_depth * np.clip(
-            1.0 - zz / settings.pedestal_height, 0.0, 1.0
-        )
+    if settings.is_panel:
+        # For plaques, stand_depth affects the base extension; center it if requested
+        if getattr(settings, 'stand_centered', False):
+            flare = np.full_like(zz, settings.stand_depth / 2.0)
+        else:
+            flare = np.zeros_like(zz)
+        # If pedestal adds taper, we could blend; for now keep centered base split
+        flare_front = flare
+        flare_back = flare
+        if settings.has_pedestal and settings.pedestal_height > 0.0:
+            taper = settings.stand_depth * np.clip(
+                1.0 - zz / settings.pedestal_height, 0.0, 1.0
+            )
+            if getattr(settings, 'stand_centered', False):
+                flare_front = flare_front + taper / 2.0
+                flare_back = flare_back + taper / 2.0
+            else:
+                flare_back = flare_back + taper
     else:
-        flare = np.zeros_like(zz)
+        if settings.has_pedestal and settings.pedestal_height > 0.0:
+            flare = settings.stand_depth * np.clip(
+                1.0 - zz / settings.pedestal_height, 0.0, 1.0
+            )
+        else:
+            flare = np.zeros_like(zz)
+        if getattr(settings, 'stand_centered', False):
+            flare_front = flare / 2.0
+            flare_back = flare / 2.0
+        else:
+            flare_front = np.zeros_like(flare)
+            flare_back = flare
 
     thickness = panel_thickness(px, zz, settings, image_map)
     if settings.relief_side == "outer":
@@ -788,11 +814,11 @@ def _build_panel(settings: Settings, image_map: ImageMap) -> Mesh:
         t_back = settings.max_thickness - thickness
 
     front = np.stack(
-        [px + nx * t_front, py + ny * t_front, zz],
+        [px + nx * (t_front + flare_front), py + ny * (t_front + flare_front), zz],
         axis=-1,
     )
     back = np.stack(
-        [px - nx * (flare + t_back), py - ny * (flare + t_back), zz],
+        [px - nx * (flare_back + t_back), py - ny * (flare_back + t_back), zz],
         axis=-1,
     )
 
