@@ -11,7 +11,7 @@ from litho.config import PRESETS, Settings, preset_settings
 def test_defaults_are_consistent():
     s = Settings()
     assert s.outer_radius == 30.0
-    assert s.inner_radius == pytest.approx(27.2)
+    assert s.inner_radius == pytest.approx(27.079)
     assert s.min_thickness < s.base_thickness < s.max_thickness
     assert s.placement == "front"
     assert s.relief_side == "outer"

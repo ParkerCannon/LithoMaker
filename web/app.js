@@ -123,6 +123,7 @@ const BODY_LABELS = {
 // ---------------------------------------------------------------------------
 let defaults = {};
 let presets = [];
+let customPresets = [];
 let settings = {};
 let layers = [];
 let selectedLayerId = null;
@@ -1539,13 +1540,30 @@ function wireDropzone() {
 // ---------------------------------------------------------------------------
 // Presets / save / load / export
 // ---------------------------------------------------------------------------
-async function loadPresets() {
-  const response = await fetch('/api/presets');
-  if (!response.ok) throw new Error('Could not load presets');
-  const data = await response.json();
-  defaults = data.defaults;
-  presets = data.presets;
+function loadCustomPresets() {
+  try {
+    const raw = localStorage.getItem('litho.customPresets');
+    const parsed = raw ? JSON.parse(raw) : [];
+    customPresets = Array.isArray(parsed) ? parsed.filter((p) => p && p.id && p.label && p.settings) : [];
+  } catch {
+    customPresets = [];
+  }
+}
 
+function saveCustomPresets() {
+  try {
+    localStorage.setItem('litho.customPresets', JSON.stringify(customPresets));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+function allPresets() {
+  return [...presets, ...customPresets.map((p) => ({ ...p, custom: true }))];
+}
+
+function renderPresetSelect() {
+  const prev = els.presetSelect.value;
   els.presetSelect.textContent = '';
   presets.forEach((preset) => {
     const option = document.createElement('option');
@@ -1553,16 +1571,48 @@ async function loadPresets() {
     option.textContent = preset.label;
     els.presetSelect.appendChild(option);
   });
+  if (customPresets.length) {
+    const group = document.createElement('optgroup');
+    group.label = 'Custom';
+    customPresets.forEach((preset) => {
+      const option = document.createElement('option');
+      option.value = preset.id;
+      option.textContent = preset.label;
+      group.appendChild(option);
+    });
+    els.presetSelect.appendChild(group);
+  }
+  // restore selection if possible
+  if ([...els.presetSelect.options].some((o) => o.value === prev)) {
+    els.presetSelect.value = prev;
+  }
   updatePresetDescription();
+  updatePresetButtons();
+}
+
+async function loadPresets() {
+  const response = await fetch('/api/presets');
+  if (!response.ok) throw new Error('Could not load presets');
+  const data = await response.json();
+  defaults = data.defaults;
+  presets = data.presets;
+  loadCustomPresets();
+  renderPresetSelect();
 }
 
 function updatePresetDescription() {
-  const preset = presets.find((p) => p.id === els.presetSelect.value);
-  els.presetDesc.textContent = preset ? preset.description : '';
+  const preset = allPresets().find((p) => p.id === els.presetSelect.value);
+  els.presetDesc.textContent = preset ? (preset.description || (preset.custom ? 'Custom preset' : '')) : '';
+}
+
+function updatePresetButtons() {
+  const isCustom = customPresets.some((p) => p.id === els.presetSelect.value);
+  const del = document.getElementById('btn-delete-preset');
+  if (del) del.disabled = !isCustom;
 }
 
 function applyPreset() {
-  const preset = presets.find((p) => p.id === els.presetSelect.value);
+  const preset = allPresets().find((p) => p.id === els.presetSelect.value);
   if (!preset) return;
   Object.assign(settings, preset.settings);
   applyConstraints('');
@@ -1572,7 +1622,35 @@ function applyPreset() {
   refreshControls();
   layoutMapEditor();
   schedulePreview(60);
-  toast(`Applied “${preset.label}”`, 'ok');
+  toast(`Applied "${preset.label}"`, 'ok');
+}
+
+function savePresetFromCurrent() {
+  const name = (window.prompt('Custom preset name:', '') || '').trim();
+  if (!name) return;
+  const id = `custom_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  customPresets.push({
+    id,
+    label: name,
+    description: 'Custom preset',
+    settings: structuredClone(settings),
+  });
+  saveCustomPresets();
+  renderPresetSelect();
+  els.presetSelect.value = id;
+  updatePresetDescription();
+  updatePresetButtons();
+  toast(`Saved preset "${name}"`, 'ok');
+}
+
+function deleteSelectedPreset() {
+  const id = els.presetSelect.value;
+  const idx = customPresets.findIndex((p) => p.id === id);
+  if (idx < 0) return;
+  const [removed] = customPresets.splice(idx, 1);
+  saveCustomPresets();
+  renderPresetSelect();
+  toast(`Deleted preset "${removed.label}"`, 'ok');
 }
 
 async function saveSettings() {
@@ -1766,8 +1844,10 @@ function wireEvents() {
 
   els.resetViewBtn.addEventListener('click', () => viewer.resetView());
   els.resetLayerBtn.addEventListener('click', resetSelectedLayer);
-  els.presetSelect.addEventListener('change', updatePresetDescription);
+  els.presetSelect.addEventListener('change', () => { updatePresetDescription(); updatePresetButtons(); });
   els.applyPreset.addEventListener('click', applyPreset);
+  document.getElementById('btn-save-preset')?.addEventListener('click', savePresetFromCurrent);
+  document.getElementById('btn-delete-preset')?.addEventListener('click', deleteSelectedPreset);
   els.resetBtn.addEventListener('click', () => {
     settings = structuredClone(defaults);
     preferredBaseThickness = settings.base_thickness;

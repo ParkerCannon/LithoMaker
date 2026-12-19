@@ -32,7 +32,7 @@
           <button type="button" data-unit="in" title="Show lengths in inches">in</button>
         </div>
         <button class="btn ghost" id="btn-update" title="Pull latest code and update dependencies">Update</button>
-        <button class="btn ghost" id="btn-calibration" title="Download a thickness test coupon">Calibration STL</button>
+        <button class="btn ghost" id="btn-calibration" title="Downloads a test coupon with 8 small tiles (0.4–3.2 mm thick). Print it in the same filament/settings and backlight it to pick the thinnest tile that still looks opaque enough — then set that as your Exposure (lithophane thickness).">Calibration STL</button>
         <button class="btn ghost" id="btn-load" title="Load saved settings">Load</button>
         <button class="btn ghost" id="btn-export-settings" title="Export settings as JSON">Export settings</button>
         <button class="btn primary" id="btn-export" disabled title="Generate the ornament STL">
@@ -91,6 +91,10 @@
           <div class="preset-row">
             <select id="preset-select" aria-label="Hardware preset"></select>
             <button class="btn tiny" id="btn-apply-preset">Apply</button>
+          </div>
+          <div class="preset-row" style="margin-top:6px;">
+            <button class="btn tiny ghost" id="btn-save-preset" title="Save current settings as a custom preset">Save preset</button>
+            <button class="btn tiny ghost" id="btn-delete-preset" title="Delete selected custom preset" disabled>Delete</button>
           </div>
           <p class="preset-desc" id="preset-desc"></p>
 
