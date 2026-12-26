@@ -10,9 +10,10 @@ from pydantic import BaseModel, Field, model_validator
 Placement = Literal["front", "front_back", "full"]
 ReliefSide = Literal["outer", "inner"]
 FitMode = Literal["contain", "cover", "stretch"]
-Body = Literal["sphere", "dome", "flat", "curved"]
+Body = Literal["sphere", "dome", "flat", "curved", "custom"]
 Pedestal = Literal["none", "separate", "integrated"]
 DetailMode = Literal["photo", "fixed"]
+ProjectionMode = Literal["planar", "cylindrical", "spherical"]
 
 
 class LayerSpec(BaseModel):
@@ -33,6 +34,7 @@ class LayerSpec(BaseModel):
     flip_y: bool = False
     fit: FitMode = "contain"
     opacity: float = Field(1.0, ge=0.0, le=1.0)
+    edge_feather: float = Field(0.0, ge=0.0, le=40.0, description="Per-image edge feather (%)")
 
 
 class Settings(BaseModel):
@@ -162,6 +164,14 @@ class Settings(BaseModel):
     stand_centered: bool = Field(False, description="Center the stand depth around the plaque")
     curve_depth: float = Field(16.0, ge=0.0, le=160.0, description="Sagitta of the curved plaque (0 = flat)")
 
+    # --- Custom 3D import -----------------------------------------------
+    custom_mesh_id: str = ""
+    custom_projection: ProjectionMode = "planar"
+    custom_scale: float = Field(1.0, ge=0.05, le=20.0, description="Scale for imported 3D model")
+    custom_rot_x: float = Field(0.0, ge=-180.0, le=180.0)
+    custom_rot_y: float = Field(0.0, ge=-180.0, le=180.0)
+    custom_rot_z: float = Field(0.0, ge=-180.0, le=180.0)
+
     # --- Openings / mounting (sphere and dome) ---------------------------
     top_hole: float = Field(8.0, ge=2.0, le=60.0, description="Top hole diameter")
     bottom_hole: float = Field(16.0, ge=2.0, le=60.0, description="Bottom hole diameter")
@@ -251,6 +261,25 @@ class Settings(BaseModel):
                 raise ValueError("stand depth is too shallow for a stable plaque")
             if self.curve_depth > self.panel_width * 1.5:
                 raise ValueError("curve depth is too large for this panel width")
+
+        # Plaques: when a pedestal is enabled, keep base height and pedestal height in sync.
+        if self.is_panel and self.has_pedestal:
+            sh = float(self.stand_height)
+            ph = float(self.pedestal_height)
+            if sh != ph:
+                # Prefer the non-default/explicit-looking value.
+                # Default stand_height is 12.0, default pedestal_height is 8.0.
+                if sh == 12.0 and ph == 8.0:
+                    synced = 8.0  # both defaults; preserve pedestal default
+                elif sh == 12.0 and ph != 8.0:
+                    synced = ph
+                elif ph == 8.0 and sh != 12.0:
+                    synced = sh
+                else:
+                    synced = sh  # both explicit/changed: prefer Base height
+                synced = max(2.0, min(40.0, synced))
+                self.stand_height = synced
+                self.pedestal_height = synced
 
         if self.pedestal_pocket_depth > 0.0 and self.pedestal_pocket_depth >= self.pedestal_height:
             raise ValueError("pocket depth must be smaller than the pedestal height")

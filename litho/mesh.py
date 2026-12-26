@@ -8,6 +8,7 @@ Both tubes share the same angular sampling so every edge is used exactly twice.
 from __future__ import annotations
 
 import math
+import struct
 from dataclasses import dataclass
 
 import numpy as np
@@ -774,14 +775,18 @@ def _build_panel(settings: Settings, image_map: ImageMap) -> Mesh:
         ny = -np.ones_like(uu)
 
     if settings.is_panel:
-        # For plaques, stand_depth affects the base extension; center it if requested
+        # Stand depth applies to the plaque base/stand region (not the full photo face).
+        # Taper it out just above the base so the image area stays at normal thickness.
+        stand_h = max(settings.stand_height, 0.0)
+        stand_region = np.clip((stand_h + 1.5 - zz) / 1.5, 0.0, 1.0)
+        base_flare = settings.stand_depth * stand_region
         if getattr(settings, 'stand_centered', False):
-            flare = np.full_like(zz, settings.stand_depth / 2.0)
+            flare_front = base_flare / 2.0
+            flare_back = base_flare / 2.0
         else:
-            flare = np.zeros_like(zz)
-        # If pedestal adds taper, we could blend; for now keep centered base split
-        flare_front = flare
-        flare_back = flare
+            flare_front = np.zeros_like(zz)
+            flare_back = base_flare
+        # Integrated/separate pedestal taper is additional base support below/at the stand.
         if settings.has_pedestal and settings.pedestal_height > 0.0:
             taper = settings.stand_depth * np.clip(
                 1.0 - zz / settings.pedestal_height, 0.0, 1.0
@@ -1029,12 +1034,265 @@ def _build_panel(settings: Settings, image_map: ImageMap) -> Mesh:
     return mesh
 
 
-def build_mesh(settings: Settings, image_map: ImageMap) -> Mesh:
+def load_custom_mesh_bytes(name: str, data: bytes) -> tuple[np.ndarray, np.ndarray]:
+    """Load STL (binary/ascii) or OBJ mesh as (vertices Nx3, faces Mx3 int32)."""
+    lower = (name or "").lower()
+    if lower.endswith('.obj') or data.lstrip().startswith(b'#') or data.lstrip().startswith(b'v '):
+        return _load_obj_bytes(data)
+    return _load_stl_bytes(data)
+
+
+def _load_stl_bytes(data: bytes) -> tuple[np.ndarray, np.ndarray]:
+    # Try binary STL first (unless it clearly looks like ASCII)
+    text = None
+    head = data[:1024].lstrip().lower()
+    if head.startswith(b'solid') and b'facet' in data[:4096].lower():
+        try:
+            text = data.decode('utf-8', errors='ignore')
+        except Exception:
+            text = None
+    if text is not None and 'vertex' in text.lower():
+        try:
+            return _load_stl_ascii(text)
+        except Exception:
+            pass
+    # binary
+    if len(data) < 84:
+        raise ValueError('STL file is too small')
+    tri_count = struct.unpack('<I', data[80:84])[0]
+    expected = 84 + tri_count * 50
+    if expected != len(data):
+        # sometimes mismatch; still try if plausible
+        if len(data) < 84 + 50:
+            raise ValueError('Invalid binary STL')
+        tri_count = (len(data) - 84) // 50
+    verts = np.empty((tri_count * 3, 3), dtype=np.float64)
+    faces = np.empty((tri_count, 3), dtype=np.int32)
+    off = 84
+    for i in range(tri_count):
+        # normal(3f) + 3 vertices(9f) + attr(2b)
+        chunk = data[off:off+50]
+        if len(chunk) < 50:
+            tri_count = i
+            verts = verts[:i*3]
+            faces = faces[:i]
+            break
+        vals = struct.unpack('<12fH', chunk)
+        v1 = vals[3:6]; v2 = vals[6:9]; v3 = vals[9:12]
+        b = i * 3
+        verts[b] = v1; verts[b+1] = v2; verts[b+2] = v3
+        faces[i] = (b, b+1, b+2)
+        off += 50
+    return _merge_vertices(verts, faces)
+
+
+def _load_stl_ascii(text: str) -> tuple[np.ndarray, np.ndarray]:
+    verts = []
+    for line in text.splitlines():
+        line = line.strip()
+        if line.lower().startswith('vertex'):
+            parts = line.split()
+            if len(parts) >= 4:
+                verts.append((float(parts[1]), float(parts[2]), float(parts[3])))
+    if len(verts) < 3:
+        raise ValueError('No vertices found in ASCII STL')
+    tri_count = len(verts) // 3
+    verts_arr = np.array(verts[:tri_count*3], dtype=np.float64)
+    faces = np.arange(tri_count*3, dtype=np.int32).reshape(-1, 3)
+    return _merge_vertices(verts_arr, faces)
+
+
+def _load_obj_bytes(data: bytes) -> tuple[np.ndarray, np.ndarray]:
+    text = data.decode('utf-8', errors='ignore')
+    v = []
+    faces = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        if line.startswith('v '):
+            p = line.split()
+            v.append((float(p[1]), float(p[2]), float(p[3])))
+        elif line.startswith('f '):
+            parts = line.split()[1:]
+            idx = []
+            for part in parts:
+                s = part.split('/')[0]
+                if not s:
+                    continue
+                i = int(s)
+                if i < 0:
+                    i = len(v) + 1 + i
+                idx.append(i - 1)
+            # fan triangulate
+            for k in range(1, len(idx)-1):
+                faces.append((idx[0], idx[k], idx[k+1]))
+    if not v or not faces:
+        raise ValueError('No mesh geometry found in OBJ')
+    verts = np.array(v, dtype=np.float64)
+    faces_arr = np.array(faces, dtype=np.int32)
+    # keep only valid faces
+    good = (faces_arr >= 0).all(axis=1) & (faces_arr < len(verts)).all(axis=1)
+    faces_arr = faces_arr[good]
+    return _merge_vertices(verts, faces_arr)
+
+
+def _merge_vertices(verts: np.ndarray, faces: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    # quantized merge for watertightness
+    if len(verts) == 0 or len(faces) == 0:
+        raise ValueError('Mesh is empty')
+    q = np.round(verts / 1e-5).astype(np.int64)
+    # unique rows
+    keys, inv = np.unique(q, axis=0, return_inverse=True)
+    new_verts = np.zeros((len(keys), 3), dtype=np.float64)
+    # average original verts per key
+    counts = np.zeros(len(keys), dtype=np.float64)
+    for i, k in enumerate(inv):
+        new_verts[k] += verts[i]
+        counts[k] += 1
+    new_verts /= counts[:, None]
+    new_faces = inv[faces].astype(np.int32)
+    # drop degenerate
+    v0 = new_verts[new_faces[:,0]]
+    v1 = new_verts[new_faces[:,1]]
+    v2 = new_verts[new_faces[:,2]]
+    area2 = np.linalg.norm(np.cross(v1-v0, v2-v0), axis=1)
+    new_faces = new_faces[area2 > 1e-9]
+    if len(new_faces) == 0:
+        raise ValueError('Mesh has no valid triangles after cleanup')
+    return new_verts.astype(np.float64), new_faces.astype(np.int32)
+
+
+def _build_custom(settings: Settings, image_map: ImageMap, custom_mesh: tuple[np.ndarray, np.ndarray] | None) -> Mesh:
+    if custom_mesh is None:
+        raise ValueError('Upload a 3D model (.stl or .obj) for the Custom 3D shape profile')
+    verts, faces = custom_mesh
+    verts = np.asarray(verts, dtype=np.float64).copy()
+    faces = np.asarray(faces, dtype=np.int32).copy()
+    if len(verts) == 0 or len(faces) == 0:
+        raise ValueError('Custom mesh is empty')
+
+    # center and normalize
+    center = (verts.min(axis=0) + verts.max(axis=0)) / 2.0
+    verts -= center
+    size = verts.max(axis=0) - verts.min(axis=0)
+    max_dim = float(np.max(size))
+    if max_dim < 1e-9:
+        raise ValueError('Custom mesh has zero size')
+    # Scale to fit within panel_width/height/depth-ish target. Use panel_width as target width.
+    target = max(settings.panel_width, settings.panel_height)
+    scale = (target / max_dim) * float(settings.custom_scale)
+    verts *= scale
+
+    # rotations
+    rx, ry, rz = np.radians(settings.custom_rot_x), np.radians(settings.custom_rot_y), np.radians(settings.custom_rot_z)
+    cx, sx = math.cos(rx), math.sin(rx)
+    cy, sy = math.cos(ry), math.sin(ry)
+    cz, sz = math.cos(rz), math.sin(rz)
+    Rx = np.array([[1,0,0],[0,cx,-sx],[0,sx,cx]])
+    Ry = np.array([[cy,0,sy],[0,1,0],[-sy,0,cy]])
+    Rz = np.array([[cz,-sz,0],[sz,cz,0],[0,0,1]])
+    R = Rz @ Ry @ Rx
+    verts = (R @ verts.T).T
+
+    # compute vertex normals
+    v0 = verts[faces[:,0]]; v1 = verts[faces[:,1]]; v2 = verts[faces[:,2]]
+    fn = np.cross(v1-v0, v2-v0)
+    vn = np.zeros_like(verts)
+    for k in range(3):
+        np.add.at(vn, faces[:,k], fn)
+    nlen = np.linalg.norm(vn, axis=1)
+    nlen = np.where(nlen < 1e-9, 1.0, nlen)
+    vn = vn / nlen[:,None]
+
+    # planar projection UV from front (Y axis) onto X/Z by default
+    minv = verts.min(axis=0); maxv = verts.max(axis=0)
+    span = np.maximum(maxv - minv, 1e-6)
+    # use custom_projection
+    if settings.custom_projection == 'cylindrical':
+        theta = np.arctan2(verts[:,1], verts[:,0])
+        u = (theta / (2*math.pi)) + 0.5
+        v = (verts[:,2] - minv[2]) / span[2]
+    elif settings.custom_projection == 'spherical':
+        r = np.linalg.norm(verts, axis=1)
+        r = np.where(r < 1e-9, 1.0, r)
+        theta = np.arctan2(verts[:,1], verts[:,0])
+        phi = np.arccos(np.clip(verts[:,2]/r, -1.0, 1.0))
+        u = (theta / (2*math.pi)) + 0.5
+        v = 1.0 - (phi / math.pi)
+    else:
+        # planar: project onto XZ (front view)
+        u = (verts[:,0] - minv[0]) / span[0]
+        v = (verts[:,2] - minv[2]) / span[2]
+
+    # sample image map
+    # image_map.gray is [h,w] in 0..1
+    g = image_map.gray
+    h, w = g.shape
+    uu = np.clip(u, 0.0, 1.0) * (w - 1)
+    vv = (1.0 - np.clip(v, 0.0, 1.0)) * (h - 1)
+    x0 = np.floor(uu).astype(np.int32); x1 = np.minimum(x0+1, w-1)
+    y0 = np.floor(vv).astype(np.int32); y1 = np.minimum(y0+1, h-1)
+    fx = uu-x0; fy = vv-y0
+    lum = (g[y0,x0]*(1-fx)*(1-fy) + g[y0,x1]*fx*(1-fy) + g[y1,x0]*(1-fx)*fy + g[y1,x1]*fx*fy).astype(np.float64)
+    if image_map.alpha is not None:
+        a = image_map.alpha
+        alpha = (a[y0,x0]*(1-fx)*(1-fy) + a[y0,x1]*fx*(1-fy) + a[y1,x0]*(1-fx)*fy + a[y1,x1]*fx*fy).astype(np.float64)
+    else:
+        alpha = np.ones_like(lum)
+    lum = np.where(alpha > 0.001, lum, 1.0)
+
+    # thickness mapping: white=thin(min), black=thick(max)
+    t = settings.min_thickness + (1.0 - lum) * (settings.max_thickness - settings.min_thickness)
+    t = t * np.clip(alpha, 0.0, 1.0) + settings.min_thickness * (1.0 - np.clip(alpha, 0.0, 1.0))
+
+    # create lithophane shell: outer = original displaced outward by t, inner = original displaced inward by base_thickness
+    outer = verts + vn * t[:,None]
+    inner = verts - vn * float(settings.base_thickness) * 0.3
+    n = len(verts)
+    positions = np.vstack([outer, inner]).astype(np.float64)
+    faces_out = faces.astype(np.int32)
+    faces_in = (faces[:, ::-1] + n).astype(np.int32)
+    # stitch boundary edges? for a closed mesh, no boundary. For open mesh, stitch. find boundary edges
+    edge_count = {}
+    for f in faces:
+        for a,b in ((f[0],f[1]),(f[1],f[2]),(f[2],f[0])):
+            key = (a,b) if a<b else (b,a)
+            edge_count[key] = edge_count.get(key, 0) + 1
+    boundary = [(a,b) for (a,b),c in edge_count.items() if c == 1]
+    side_faces = []
+    # need oriented boundary edges
+    if boundary:
+        # build directed boundary
+        dir_edges = []
+        edge_set = set(boundary)
+        for f in faces:
+            for a,b in ((f[0],f[1]),(f[1],f[2]),(f[2],f[0])):
+                key = (a,b) if a<b else (b,a)
+                if key in edge_set:
+                    dir_edges.append((a,b))
+        for a,b in dir_edges:
+            a2,b2 = a+n, b+n
+            side_faces.append([a,b,b2])
+            side_faces.append([a,b2,a2])
+    if side_faces:
+        side = np.array(side_faces, dtype=np.int32)
+        all_faces = np.vstack([faces_out, faces_in, side])
+    else:
+        all_faces = np.vstack([faces_out, faces_in])
+    # center z on base
+    positions[:,2] -= positions[:,2].min()
+    return Mesh(positions=positions, faces=all_faces)
+
+
+def build_mesh(settings: Settings, image_map: ImageMap, custom_mesh: tuple[np.ndarray, np.ndarray] | None = None) -> Mesh:
     """Dispatch to the mesh builder for the selected body."""
     if settings.body == "dome":
         return _build_dome(settings, image_map)
     if settings.is_panel:
         return _build_panel(settings, image_map)
+    if settings.body == "custom":
+        return _build_custom(settings, image_map, custom_mesh)
     return _build_sphere(settings, image_map)
 
 

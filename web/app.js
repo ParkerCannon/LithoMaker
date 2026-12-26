@@ -18,6 +18,7 @@ const LAYER_CONTROLS = [
   { key: 'scale', label: 'Scale', unit: '×', min: 0.05, max: 6, step: 0.01, decimals: 2 },
   { key: 'rotation', label: 'Rotation', unit: '°', min: -180, max: 180, step: 1, decimals: 0 },
   { key: 'opacity', label: 'Opacity', unit: '', min: 0, max: 1, step: 0.01, decimals: 2 },
+  { key: 'edge_feather', label: 'Edge feather', unit: '%', min: 0, max: 40, step: 1, decimals: 0 },
 ];
 
 const TONE_CONTROLS = [
@@ -91,6 +92,14 @@ const BODY_CONTROLS = {
     { key: 'curve_depth', label: 'Curve depth', unit: 'mm', min: 0, max: 160, step: 0.5, decimals: 1 },
     ...WALL_CONTROLS,
   ],
+  custom: [
+    { key: 'panel_width', label: 'Target size', unit: 'mm', min: 20, max: 300, step: 1, decimals: 1 },
+    { key: 'custom_scale', label: 'Model scale', unit: '×', min: 0.05, max: 20, step: 0.05, decimals: 2 },
+    { key: 'custom_rot_x', label: 'Rotate X', unit: '°', min: -180, max: 180, step: 1, decimals: 0 },
+    { key: 'custom_rot_y', label: 'Rotate Y', unit: '°', min: -180, max: 180, step: 1, decimals: 0 },
+    { key: 'custom_rot_z', label: 'Rotate Z', unit: '°', min: -180, max: 180, step: 1, decimals: 0 },
+    ...WALL_CONTROLS,
+  ],
 };
 
 const SPHERE_OPENINGS = [
@@ -132,6 +141,11 @@ let previewTimer = null;
 let previewController = null;
 let previewSeq = 0;
 let activeTab = '3d';
+let workspace = 'layout';
+let paintCanvas = null;
+let paintCtx = null;
+let painting = false;
+let paintDirty = false;
 let backlitOn = false;
 let viewer = null;
 let toastTimer = null;
@@ -151,6 +165,8 @@ const els = {
   dropzone: $('#dropzone'),
   dropEmpty: $('#drop-empty'),
   fileInput: $('#file-input'),
+  meshInput: $('#mesh-input'),
+  customMeshName: $('#custom-mesh-name'),
   photoTag: $('#photo-tag'),
   sizeTag: $('#size-tag'),
   layerList: $('#layer-list'),
@@ -522,14 +538,41 @@ function renderBodyControls() {
     row.append(label, button);
     bodyHost.appendChild(row);
   }
+  if (body === 'custom') {
+    const host = document.getElementById('group-body');
+    if (host) {
+      const row = document.createElement('div');
+      row.className = 'segmented';
+      row.style.marginTop = '8px';
+      row.setAttribute('role', 'group');
+      row.setAttribute('aria-label', 'Projection');
+      ['planar','cylindrical','spherical'].forEach((mode) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.value = mode;
+        b.textContent = mode[0].toUpperCase() + mode.slice(1);
+        b.setAttribute('aria-pressed', String(settings.custom_projection === mode));
+        b.addEventListener('click', () => commitSetting('custom_projection', mode, true));
+        row.appendChild(b);
+      });
+      host.appendChild(row);
+    }
+  }
   renderDefs('group-openings', OPENING_CONTROLS[body] || [], 'setting');
   renderDefs('group-photo', PHOTO_CONTROLS, 'setting');
   renderDefs('group-stand', standControls(), 'setting');
   const standGroup = document.getElementById('group-stand');
-  if (standGroup) standGroup.hidden = !settings.pedestal || settings.pedestal === 'none';
+  if (standGroup) standGroup.hidden = !settings.pedestal || settings.pedestal === 'none' || body === 'custom';
+  const customGroup = document.getElementById('group-custom-mesh');
+  if (customGroup) customGroup.hidden = body !== 'custom';
+  if (els.customMeshName && settings.custom_mesh_id) {
+    // keep existing label
+  } else if (els.customMeshName) {
+    els.customMeshName.textContent = 'No model loaded';
+  }
   if (els.ornamentToggles) els.ornamentToggles.hidden = !isPanel();
-  els.projectionBlock.hidden = isPanel();
-  els.openingsBlock.hidden = isPanel();
+  els.projectionBlock.hidden = isPanel() || body === 'custom';
+  els.openingsBlock.hidden = isPanel() || body === 'custom';
 }
 
 function refreshControls() {
@@ -735,6 +778,22 @@ function commitSetting(key, value, refresh = true) {
   }
   if (key === 'detail_mode') renderQualityControls();
   if (key === 'pedestal') renderBodyControls();
+  // Plaques: keep Base height and Pedestal height equal when pedestal is enabled.
+  if (isPanel() && settings.pedestal && settings.pedestal !== 'none') {
+    if (key === 'stand_height') {
+      const synced = Math.max(2, Math.min(40, Number(settings.stand_height) || 2));
+      settings.stand_height = synced;
+      settings.pedestal_height = synced;
+    } else if (key === 'pedestal_height') {
+      const synced = Math.max(2, Math.min(40, Number(settings.pedestal_height) || 2));
+      settings.pedestal_height = synced;
+      settings.stand_height = synced;
+    } else if (key === 'pedestal') {
+      const synced = Math.max(2, Math.min(40, Number(settings.stand_height) || 12));
+      settings.stand_height = synced;
+      settings.pedestal_height = synced;
+    }
+  }
   if (refresh) refreshControls();
   else document.querySelectorAll('.control').forEach((control) => control._sync?.());
   updateSizeTag();
@@ -837,6 +896,7 @@ function addLayer(meta, isFirst) {
     flip_y: false,
     fit: 'contain',
     opacity: 1,
+    edge_feather: 0,
   };
   layers.push(layer);
   selectedLayerId = layer.uid;
@@ -1235,6 +1295,7 @@ function resetSelectedLayer() {
   layer.flip_y = false;
   layer.fit = 'contain';
   layer.opacity = 1;
+  layer.edge_feather = 0;
   renderLayerList();
   renderLayerControls();
   updateLayerBoxes();
@@ -1264,6 +1325,7 @@ function layerPayload() {
     flip_y: Boolean(layer.flip_y),
     fit: layer.fit,
     opacity: layer.opacity,
+    edge_feather: Number(layer.edge_feather || 0),
   }));
 }
 
@@ -1275,6 +1337,7 @@ async function requestPreview() {
 
   try {
     const body = { layers: layerPayload(), settings };
+    if (paintCanvas && paintDirty) body.paint_mask = paintCanvas.toDataURL('image/png');
     const response = await fetch('/api/preview', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1291,7 +1354,9 @@ async function requestPreview() {
 
     viewer.setSettings(settings);
     viewer.setBacklit(backlitOn);
-    viewer.setTextures(data.relief, data.glow);
+    if (data.relief && data.glow) {
+      viewer.setTextures(data.relief, data.glow);
+    }
 
     if (data.map) {
       els.mapImage.src = data.map;
@@ -1479,6 +1544,35 @@ function updateEmptyStage() {
 // ---------------------------------------------------------------------------
 // Image upload
 // ---------------------------------------------------------------------------
+async function uploadCustomMesh(file) {
+  if (!file) return;
+  const name = (file.name || '').toLowerCase();
+  if (!name.endsWith('.stl') && !name.endsWith('.obj')) {
+    toast('Please choose an .stl or .obj file.', 'error');
+    return;
+  }
+  setBusy(true);
+  try {
+    const form = new FormData();
+    form.append('file', file);
+    const response = await fetch('/api/meshes', { method: 'POST', body: form });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || `Upload failed for ${file.name}`);
+    settings.custom_mesh_id = data.id;
+    settings.body = 'custom';
+    if (els.customMeshName) els.customMeshName.textContent = `${data.name} (${data.triangles} tris)`;
+    renderBodyControls();
+    refreshControls();
+    schedulePreview(40);
+    toast(`Loaded 3D model: ${data.name}`, 'ok');
+  } catch (error) {
+    console.error('mesh upload failed', error);
+    toast(error.message || '3D model upload failed', 'error');
+  } finally {
+    setBusy(false);
+  }
+}
+
 async function uploadFiles(fileList) {
   const files = Array.from(fileList || []).filter((file) => file.type.startsWith('image/'));
   if (!files.length) {
@@ -1611,10 +1705,19 @@ function updatePresetButtons() {
   if (del) del.disabled = !isCustom;
 }
 
+function normalizePlaqueStandPedestal() {
+  if (isPanel() && settings.pedestal && settings.pedestal !== 'none') {
+    const synced = Math.max(2, Math.min(40, Number(settings.stand_height) || 12));
+    settings.stand_height = synced;
+    settings.pedestal_height = synced;
+  }
+}
+
 function applyPreset() {
   const preset = allPresets().find((p) => p.id === els.presetSelect.value);
   if (!preset) return;
   Object.assign(settings, preset.settings);
+  normalizePlaqueStandPedestal();
   applyConstraints('');
   applyAutoSize('auto');
   renderBodyControls();
@@ -1728,6 +1831,7 @@ async function loadSettingsFile(file) {
     });
     if (!Object.keys(patch).length) throw new Error('No LithoOrb settings found in that file');
     Object.assign(settings, patch);
+    normalizePlaqueStandPedestal();
     applyConstraints('');
     applyAutoSize('auto');
     renderBodyControls();
@@ -1748,10 +1852,12 @@ async function exportZip() {
   label.textContent = 'Building...';
   setBusy(true);
   try {
+    const exportBody = { layers: layerPayload(), settings };
+    if (paintCanvas && paintDirty) exportBody.paint_mask = paintCanvas.toDataURL('image/png');
     const response = await fetch('/api/export', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ layers: layerPayload(), settings }),
+      body: JSON.stringify(exportBody),
     });
     if (!response.ok) {
       const detail = await response.json().catch(() => ({}));
@@ -1820,7 +1926,93 @@ async function updateApp() {
 // ---------------------------------------------------------------------------
 // Wiring
 // ---------------------------------------------------------------------------
+function ensurePaintCanvas() {
+  if (paintCanvas) return paintCanvas;
+  paintCanvas = document.createElement('canvas');
+  paintCanvas.width = 1024;
+  paintCanvas.height = 1024;
+  paintCtx = paintCanvas.getContext('2d');
+  paintCtx.clearRect(0,0,paintCanvas.width, paintCanvas.height);
+  return paintCanvas;
+}
+
+function clearPaint() {
+  ensurePaintCanvas();
+  paintCtx.clearRect(0,0,paintCanvas.width, paintCanvas.height);
+  paintDirty = false;
+  schedulePreview(20);
+}
+
+function setWorkspace(next) {
+  workspace = next === 'paint' ? 'paint' : 'layout';
+  document.querySelectorAll('#workspace-switch button').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.workspace === workspace));
+    b.classList.toggle('active', b.dataset.workspace === workspace);
+  });
+  const bar = document.getElementById('paint-toolbar');
+  if (bar) { bar.hidden = workspace !== 'paint'; bar.style.display = workspace === 'paint' ? 'flex' : 'none'; }
+  if (workspace === 'paint') {
+    setTab('map');
+    ensurePaintCanvas();
+    toast('Paint mode: drag on the Photo map to paint texture on the 3D model.', 'ok');
+  }
+}
+
+function paintAtClientPos(clientX, clientY) {
+  if (workspace !== 'paint' || activeTab !== 'map') return;
+  const rect = els.mapCanvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const x = (clientX - rect.left) / rect.width;
+  const y = (clientY - rect.top) / rect.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  ensurePaintCanvas();
+  const px = x * paintCanvas.width;
+  const py = y * paintCanvas.height;
+  const size = Number(document.getElementById('paint-size')?.value || 18);
+  const strength = Number(document.getElementById('paint-strength')?.value || 35) / 100;
+  const mode = document.getElementById('paint-mode')?.value || 'darken';
+  const r = size * (paintCanvas.width / 1024) * 2;
+  const g = paintCtx.createRadialGradient(px, py, 0, px, py, r);
+  if (mode === 'erase') {
+    paintCtx.save();
+    paintCtx.globalCompositeOperation = 'destination-out';
+    g.addColorStop(0, `rgba(0,0,0,${strength})`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    paintCtx.fillStyle = g;
+    paintCtx.beginPath(); paintCtx.arc(px,py,r,0,Math.PI*2); paintCtx.fill();
+    paintCtx.restore();
+  } else {
+    const val = mode === 'darken' ? 0 : 255;
+    g.addColorStop(0, `rgba(${val},${val},${val},${strength})`);
+    g.addColorStop(1, `rgba(${val},${val},${val},0)`);
+    paintCtx.fillStyle = g;
+    paintCtx.beginPath(); paintCtx.arc(px,py,r,0,Math.PI*2); paintCtx.fill();
+  }
+  paintDirty = true;
+  schedulePreview(120);
+}
+
+function wirePaint() {
+  const surface = els.mapCanvas;
+  if (!surface) return;
+  surface.addEventListener('pointerdown', (e) => {
+    if (workspace !== 'paint' || activeTab !== 'map') return;
+    painting = true;
+    surface.setPointerCapture?.(e.pointerId);
+    paintAtClientPos(e.clientX, e.clientY);
+  });
+  surface.addEventListener('pointermove', (e) => {
+    if (!painting) return;
+    paintAtClientPos(e.clientX, e.clientY);
+  });
+  window.addEventListener('pointerup', () => { painting = false; });
+  document.getElementById('btn-paint-clear')?.addEventListener('click', clearPaint);
+}
+
 function wireEvents() {
+  document.querySelectorAll('#workspace-switch button').forEach((button) => {
+    button.addEventListener('click', () => setWorkspace(button.dataset.workspace));
+  });
   document.querySelectorAll('#unit-switch button').forEach((button) => {
     button.addEventListener('click', () => setUnits(button.dataset.unit));
   });
@@ -1910,6 +2102,11 @@ function wireEvents() {
   }
 
   $('#btn-export-settings')?.addEventListener('click', saveSettings);
+  $('#btn-upload-mesh')?.addEventListener('click', () => els.meshInput?.click());
+  els.meshInput?.addEventListener('change', () => {
+    uploadCustomMesh(els.meshInput.files?.[0]);
+    els.meshInput.value = '';
+  });
   $('#btn-load').addEventListener('click', () => els.settingsInput.click());
   els.settingsInput.addEventListener('change', () => {
     loadSettingsFile(els.settingsInput.files?.[0]);
@@ -1936,7 +2133,12 @@ async function boot() {
   renderToggles();
   renderOrnamentToggles();
   refreshUnitSwitch();
+  document.querySelectorAll('#workspace-switch button').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.workspace === workspace));
+    b.classList.toggle('active', b.dataset.workspace === workspace);
+  });
   wireEvents();
+  wirePaint();
 
   viewer = new OrnamentViewer(els.viewerHost);
   globalThis.__lithoViewer = viewer;

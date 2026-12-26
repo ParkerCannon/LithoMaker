@@ -42,6 +42,7 @@ log = logging.getLogger("litho")
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
 MAX_UPLOAD = 30 * 1024 * 1024
+MAX_MESH_UPLOAD = 80 * 1024 * 1024
 PREVIEW_WIDTH = 900
 
 app = FastAPI(title="LithoOrb", version=__version__)
@@ -69,16 +70,29 @@ _IMAGES: "OrderedDict[str, StoredImage]" = OrderedDict()
 _MAX_IMAGES = 24
 
 
+class StoredMesh(BaseModel):
+    id: str
+    name: str
+    size: int
+    data: bytes = Field(exclude=True)
+
+
+_MESHES: "OrderedDict[str, StoredMesh]" = OrderedDict()
+_MAX_MESHES = 12
+
+
 class PreviewRequest(BaseModel):
     image_id: str | None = None
     layers: list[LayerSpec] = Field(default_factory=list)
     settings: Settings = Field(default_factory=Settings)
+    paint_mask: str | None = None
 
 
 class ExportRequest(BaseModel):
     image_id: str | None = None
     layers: list[LayerSpec] = Field(default_factory=list)
     settings: Settings = Field(default_factory=Settings)
+    paint_mask: str | None = None
 
 
 class CalibrationRequest(BaseModel):
@@ -111,6 +125,29 @@ def _get_image(image_id: str) -> StoredImage:
         raise HTTPException(404, "That image is no longer loaded. Please upload it again.") from exc
 
 
+def _store_mesh(name: str, data: bytes) -> StoredMesh:
+    if len(data) > MAX_MESH_UPLOAD:
+        raise HTTPException(413, "3D model is larger than 80 MB")
+    lower = (name or "").lower()
+    if not (lower.endswith(".stl") or lower.endswith(".obj")):
+        # allow by content too, but keep simple
+        pass
+    mesh_id = hashlib.sha1(data).hexdigest()[:16]
+    stored = StoredMesh(id=mesh_id, name=name or "model.stl", size=len(data), data=data)
+    _MESHES[mesh_id] = stored
+    _MESHES.move_to_end(mesh_id)
+    while len(_MESHES) > _MAX_MESHES:
+        _MESHES.popitem(last=False)
+    return stored
+
+
+def _get_mesh(mesh_id: str) -> StoredMesh:
+    try:
+        return _MESHES[mesh_id]
+    except KeyError as exc:
+        raise HTTPException(404, "That 3D model is no longer loaded. Please upload it again.") from exc
+
+
 def _request_layers(request: PreviewRequest | ExportRequest) -> list[LayerSpec]:
     return list(getattr(request, "layers", None) or [])
 
@@ -127,14 +164,49 @@ def _has_photo(request: PreviewRequest | ExportRequest) -> bool:
     return bool(_request_layers(request)) or bool(getattr(request, "image_id", None))
 
 
+def _custom_mesh(request: PreviewRequest | ExportRequest | CalibrationRequest):
+    settings = request.settings
+    if getattr(settings, 'body', '') != 'custom':
+        return None
+    mesh_id = getattr(settings, 'custom_mesh_id', '')
+    if not mesh_id:
+        return None
+    stored = _get_mesh(mesh_id)
+    from .mesh import load_custom_mesh_bytes
+    return load_custom_mesh_bytes(stored.name, stored.data)
+
+
+def _apply_paint_mask(image_map: ImageMap, paint_mask: str | None) -> ImageMap:
+    if not paint_mask:
+        return image_map
+    try:
+        import base64, io as _io
+        from PIL import Image as _Image
+        if ',' in paint_mask:
+            paint_mask = paint_mask.split(',',1)[1]
+        raw = base64.b64decode(paint_mask)
+        img = _Image.open(_io.BytesIO(raw)).convert('RGBA').resize((image_map.gray.shape[1], image_map.gray.shape[0]), _Image.Resampling.LANCZOS)
+        arr = np.asarray(img, dtype=np.float32) / 255.0
+        # RGB encodes target gray, A encodes paint amount
+        paint_gray = arr[...,0]
+        paint_a = arr[...,3]
+        gray = image_map.gray * (1.0 - paint_a) + paint_gray * paint_a
+        return ImageMap(gray=np.clip(gray,0,1).astype(np.float32), alpha=image_map.alpha, sources=image_map.sources)
+    except Exception:
+        return image_map
+
+
 def _image_map(request: PreviewRequest | ExportRequest | CalibrationRequest) -> ImageMap:
     layers = _request_layers(request)
     if layers:
-        return compose_map(_resolve_layers(request), request.settings)
-    image_id = getattr(request, "image_id", None)
-    if not image_id:
-        return ImageMap(gray=np.zeros((8, 8), np.float32), alpha=np.zeros((8, 8), np.float32))
-    return prepare_map(_get_image(image_id).data, request.settings)
+        im = compose_map(_resolve_layers(request), request.settings)
+    else:
+        image_id = getattr(request, "image_id", None)
+        if not image_id:
+            im = ImageMap(gray=np.zeros((8, 8), np.float32), alpha=np.zeros((8, 8), np.float32))
+        else:
+            im = prepare_map(_get_image(image_id).data, request.settings)
+    return _apply_paint_mask(im, getattr(request, 'paint_mask', None))
 
 
 def _source_name(request: PreviewRequest | ExportRequest) -> str:
@@ -340,59 +412,108 @@ async def upload_image(file: UploadFile = File(...)) -> dict:
     }
 
 
+@app.post("/api/meshes")
+async def upload_mesh(file: UploadFile = File(...)) -> dict:
+    data = await file.read()
+    stored = _store_mesh(file.filename or "model.stl", data)
+    # basic validation by trying to parse
+    try:
+        from .mesh import load_custom_mesh_bytes
+        verts, faces = load_custom_mesh_bytes(stored.name, stored.data)
+    except Exception as exc:
+        # remove bad upload
+        _MESHES.pop(stored.id, None)
+        raise HTTPException(400, f"Could not read that 3D model: {exc}") from exc
+    return {
+        "id": stored.id,
+        "name": stored.name,
+        "triangles": int(faces.shape[0]),
+        "vertices": int(verts.shape[0]),
+    }
+
+
 @app.post("/api/preview")
 def preview(request: PreviewRequest) -> dict:
     settings = request.settings
     image_map = _image_map(request)
     has_photo = _has_photo(request)
     try:
-        plan = plan_export_resolution(settings, image_map)
-        relief, glow = body_textures(settings, image_map, width=PREVIEW_WIDTH)
-        stats = _stats(plan.settings)
-        stats.update(
-            {
-                "requested_texel": round(plan.requested_texel, 3),
-                "effective_texel": round(plan.texel, 3),
-                "photo_texel": None
-                if plan.photo_texel is None
-                else round(plan.photo_texel, 3),
-                "detail_mode": plan.mode,
-                "photo_matched": plan.matched,
-                "resolution_capped": plan.capped,
-                "budget_capped": plan.budget_capped,
-                "map_capped": plan.map_capped,
+        custom = _custom_mesh(request)
+        if settings.body == 'custom':
+            from .mesh import build_mesh as _build_mesh
+            mesh = _build_mesh(settings, image_map, custom_mesh=custom)
+            relief = None
+            glow = None
+            stats = {
+                "vertices": int(mesh.positions.shape[0]),
+                "triangles": int(mesh.faces.shape[0]),
+                "body": "custom",
+                "parts": 1,
+                "thickness_min": settings.min_thickness,
+                "thickness_max": settings.max_thickness,
+                "requested_texel": 0.0,
+                "effective_texel": 0.0,
+                "photo_texel": None,
+                "detail_mode": settings.detail_mode,
+                "photo_matched": False,
+                "resolution_capped": False,
+                "budget_capped": False,
+                "map_capped": False,
             }
-        )
-        warnings = _warnings(plan.settings)
-        if plan.budget_capped:
-            if plan.mode == "fixed":
-                warnings.append(
-                    f"Fixed detail spacing was increased from "
-                    f"{plan.requested_texel:.2f} mm to {plan.texel:.2f} mm to "
-                    f"keep the STL around {plan.stl_mb:.0f} MB. Reduce the "
-                    "plaque size for the finer spacing."
-                )
-            else:
-                warnings.append(
-                    f"Export is capped at {plan.texel:.2f} mm point spacing "
-                    f"(photo detail is {plan.photo_texel:.2f} mm/px) to keep the STL "
-                    f"around {plan.stl_mb:.0f} MB. Use a smaller photo or ornament "
-                    "for an exact match."
-                )
-        if plan.map_capped:
-            warnings.append(
-                f"The photo map is limited to {plan.map_texel:.2f} mm/px at "
-                "this size; the export cannot add finer photo detail."
+            plan = None
+        else:
+            plan = plan_export_resolution(settings, image_map)
+            relief, glow = body_textures(settings, image_map, width=PREVIEW_WIDTH)
+            stats = _stats(plan.settings)
+            stats.update(
+                {
+                    "requested_texel": round(plan.requested_texel, 3),
+                    "effective_texel": round(plan.texel, 3),
+                    "photo_texel": None
+                    if plan.photo_texel is None
+                    else round(plan.photo_texel, 3),
+                    "detail_mode": plan.mode,
+                    "photo_matched": plan.matched,
+                    "resolution_capped": plan.capped,
+                    "budget_capped": plan.budget_capped,
+                    "map_capped": plan.map_capped,
+                }
             )
+        if plan is not None:
+            warnings = _warnings(plan.settings)
+            if plan.budget_capped:
+                if plan.mode == "fixed":
+                    warnings.append(
+                        f"Fixed detail spacing was increased from "
+                        f"{plan.requested_texel:.2f} mm to {plan.texel:.2f} mm to "
+                        f"keep the STL around {plan.stl_mb:.0f} MB. Reduce the "
+                        "plaque size for the finer spacing."
+                    )
+                else:
+                    warnings.append(
+                        f"Export is capped at {plan.texel:.2f} mm point spacing "
+                        f"(photo detail is {plan.photo_texel:.2f} mm/px) to keep the STL "
+                        f"around {plan.stl_mb:.0f} MB. Use a smaller photo or ornament "
+                        "for an exact match."
+                    )
+            if plan.map_capped:
+                warnings.append(
+                    f"The photo map is limited to {plan.map_texel:.2f} mm/px at "
+                    "this size; the export cannot add finer photo detail."
+                )
+        else:
+            warnings = _warnings(settings)
+            if not custom:
+                warnings.append("Upload a 3D model (.stl or .obj) for the Custom 3D shape profile.")
         result = {
             "body": settings.body,
-            "relief": _data_url(relief),
-            "glow": _data_url(glow),
+            "relief": _data_url(relief) if relief else None,
+            "glow": _data_url(glow) if glow else None,
             "map": _data_url(map_preview_png(image_map, max_width=900)) if has_photo else None,
             "stats": stats,
             "warnings": warnings,
         }
-        if has_photo:
+        if has_photo and settings.body != 'custom':
             result["backlit"] = _data_url(backlit_preview_png(image_map, settings, width=620))
         return result
     except ValueError as exc:
@@ -404,8 +525,15 @@ def export(request: ExportRequest) -> Response:
     settings = request.settings
     image_map = _image_map(request)
     try:
-        from .export import build_export_stl
-        payload = build_export_stl(settings, image_map)
+        if settings.body == 'custom':
+            from .mesh import build_mesh as _build_mesh
+            from .stl import mesh_to_stl_bytes
+            custom = _custom_mesh(request)
+            mesh = _build_mesh(settings, image_map, custom_mesh=custom)
+            payload = mesh_to_stl_bytes(mesh)
+        else:
+            from .export import build_export_stl
+            payload = build_export_stl(settings, image_map)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     filename = _filename(_source_name(request) or "ornament").replace(".zip", ".stl")

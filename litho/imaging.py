@@ -267,6 +267,25 @@ def compose_map(layers: list[LayerImage], settings: Settings) -> ImageMap:
 
         g = np.asarray(layer_gray, dtype=np.float32) / 255.0
         a = np.asarray(layer_mask, dtype=np.float32) / 255.0 * spec.opacity
+        # Per-image edge feather (% of min placed-image dimension)
+        if spec.edge_feather > 0.01:
+            feather_px = max(1.0, min(lw, lh) * (spec.edge_feather / 100.0))
+            # distance to edge inside the placed rectangle
+            ys = np.arange(height, dtype=np.float32)[:, None]
+            xs = np.arange(width, dtype=np.float32)[None, :]
+            # rect bounds in canvas coords
+            x1r = x0 + lw
+            y1r = y0 + lh
+            dx = np.minimum(xs - x0, (x1r - 1) - xs)
+            dy = np.minimum(ys - y0, (y1r - 1) - ys)
+            d = np.minimum(dx, dy)
+            # only inside rect
+            inside = (xs >= x0) & (xs < x1r) & (ys >= y0) & (ys < y1r)
+            t = np.clip(d / feather_px, 0.0, 1.0)
+            # smoothstep
+            t = t * t * (3.0 - 2.0 * t)
+            feather = np.where(inside, t, 0.0).astype(np.float32)
+            a = a * feather
         gray_canvas = gray_canvas * (1.0 - a) + g * a
         alpha_canvas = alpha_canvas + a * (1.0 - alpha_canvas)
 

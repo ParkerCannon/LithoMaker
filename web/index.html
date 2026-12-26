@@ -27,6 +27,10 @@
         </div>
       </div>
       <div class="top-actions">
+        <div class="unit-switch" id="workspace-switch" role="group" aria-label="Workspace" style="margin-right:10px;">
+          <button type="button" data-workspace="layout" title="Layout workspace">Layout</button>
+          <button type="button" data-workspace="paint" title="Paint directly on the 3D model">Paint 3D</button>
+        </div>
         <div class="unit-switch" id="unit-switch" role="group" aria-label="Display units">
           <button type="button" data-unit="mm" title="Show lengths in millimetres">mm</button>
           <button type="button" data-unit="in" title="Show lengths in inches">in</button>
@@ -86,6 +90,21 @@
             <button type="button" data-value="dome">Dome</button>
             <button type="button" data-value="flat">Plaque</button>
             <button type="button" data-value="curved">Curved</button>
+            <button type="button" data-value="custom">Custom 3D</button>
+          </div>
+
+          <div class="control-group" id="group-custom-mesh" hidden>
+            <div class="group-head">
+              <h3>Custom 3D model</h3>
+              <p class="group-note">Import an STL/OBJ and turn it into a lithophane.</p>
+            </div>
+            <div class="group-body" id="custom-mesh-body">
+              <div class="preset-row">
+                <button class="btn tiny" id="btn-upload-mesh" type="button">Upload 3D model</button>
+                <span class="group-note" id="custom-mesh-name">No model loaded</span>
+              </div>
+              <input id="mesh-input" type="file" accept=".stl,.obj" hidden />
+            </div>
           </div>
 
           <div class="preset-row">
@@ -159,6 +178,17 @@
             <button class="btn tiny ghost" id="btn-reset-layer">Reset layer</button>
             <button class="btn tiny accent" id="btn-backlight" aria-pressed="false">Backlight</button>
           </div>
+        </div>
+        <div class="paint-toolbar" id="paint-toolbar" hidden style="display:none; gap:8px; align-items:center; padding:8px 10px; border-bottom:1px solid var(--line); flex-wrap:wrap;">
+          <span class="group-note">Paint 3D (paints onto map texture)</span>
+          <label class="group-note">Brush <input id="paint-size" type="range" min="2" max="80" value="18"></label>
+          <label class="group-note">Strength <input id="paint-strength" type="range" min="1" max="100" value="35"></label>
+          <select id="paint-mode">
+            <option value="darken">Darken</option>
+            <option value="lighten">Lighten</option>
+            <option value="erase">Erase</option>
+          </select>
+          <button class="btn tiny ghost" id="btn-paint-clear" type="button">Clear paint</button>
         </div>
 
         <div class="stage" id="stage">
